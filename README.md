@@ -12,7 +12,9 @@
 
 ## About the Project
 
-**World of Warcraft: The Ashes of Lordaeron** is a story-driven Classic+ expansion of the Forsaken. The project seeks to develop a cohesive role-playing experience that explores the consequences of Lordaeron's destruction through the eyes of those who once called it home. The main campaign spans levels 1–60 and develops the regions most closely associated with Lordaeron and the history of the northern Eastern Kingdoms. Each region receives its own narrative identity, original questlines, expanded historical context, and connections to the wider campaign. Hundreds of original quests are being developed across the northern Eastern Kingdoms, ranging from small, character-driven stories to extensive, multi-region campaigns. Every new quest is intended to contribute something worthwhile to the world, whether through characterization, atmosphere, exploration, gameplay, or narrative development.
+**World of Warcraft: The Ashes of Lordaeron** is a story-driven Classic+ expansion of the Forsaken. The project seeks to develop a cohesive role-playing experience that explores the consequences of Lordaeron's destruction through the eyes of those who once called it home. The main campaign spans levels 1–60 and develops the regions most closely associated with Lordaeron and the history of the northern Eastern Kingdoms. Each region receives its own narrative identity, original questlines, expanded historical context, and connections to the wider campaign. 
+
+Hundreds of original quests are being developed across the northern Eastern Kingdoms, ranging from small, character-driven stories to extensive, multi-region campaigns. Every new quest is intended to contribute something worthwhile to the world, whether through characterization, atmosphere, exploration, gameplay, or narrative development.
 
 
 
