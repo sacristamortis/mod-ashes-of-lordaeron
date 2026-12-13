@@ -81,7 +81,6 @@ Existing dungeon stories are being expanded through additional context, quest ch
 
 **The Ashes of Lordaeron is currently in active development and is not yet a finished public release.** The entire campaign is being developed as a cohesive experience before final narrative acceptance and comprehensive gameplay testing. Development builds should not be considered representative of the finished expansion.
 
-
 | Region | Quests | Progress | Development Status |
 |---|---|---|---|
 | Tirisfal Glades | 34 | ![100%](https://geps.dev/progress/100) | ![Complete](https://img.shields.io/badge/-Complete-brightgreen) |
@@ -116,12 +115,20 @@ Phasing has been implemented for selected NPCs and various quest stages througho
   <img src="assets/ashes-phasing-3.png" width="32%">
 </p>
 
+
 ### Custom Client and Server Modifications
 
 The Ashes of Lordaeron extends beyond conventional database modifications and quest additions. The project features a dedicated custom MPQ patch containing new and retroported models, custom visual assets, and client-side modifications developed specifically for the campaign. These modifications allow the introduction of unique equipment, mounts, character appearances, and updated environments while preserving the original visual identity and atmosphere of World of Warcraft.
 
 The project also incorporates custom server-side functionality built upon the AzerothCore framework, enabling gameplay mechanics, scripted encounters, dynamic NPC behaviour, and advanced quest progression beyond the capabilities of conventional database modifications.
 
+
+## Gameplay Showcase
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=tQxKj8gqMSc">
+    <img src="https://img.youtube.com/vi/tQxKj8gqMSc/maxresdefault.jpg" width="80%" alt="Watch gameplay video">
+  </a>
+</p>
 
 ## License and Disclaimer
 
