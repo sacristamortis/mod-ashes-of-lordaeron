@@ -1,5 +1,4 @@
 <h1 align="center">World of Warcraft: The Ashes of Lordaeron</h1>
-An unofficial Classic+ narrative expansion for World of Warcraft, built upon AzerothCore and the Wrath of the Lich King 3.3.5a client.
 
 
 ![Status](https://img.shields.io/badge/Status-In_Development-orange)
