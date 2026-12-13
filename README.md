@@ -28,7 +28,7 @@ The Order of the Ashen Dawn is an original, extensive class-exclusive campaign d
 
 <img src="assets/ruins-of-lordaeron.png">
 
-The campaign's crowning feature is the retroported Cataclysm version of the Ruins of Lordaeron, which gradually evolves alongside the player's progression. Throughout the campaign, the player witnesses and actively contributes to the establishment, expansion, and development of the Order. By the time the player reaches level 60, the once-desolate ruins have become a thriving stronghold, populated by the characters, recruits, and allies encountered throughout their journey. The Paladin order that the player helped establish from level 1 finally stands in full force — a lasting testament to their deeds and the culmination of their personal story.
+The campaign's crowning feature is the retroported Cataclysm version of the Ruins of Lordaeron, which gradually evolves alongside the player's progression. Throughout the campaign, the player witnesses and actively contributes to the establishment, expansion, and development of the Order. By the time the player reaches level 60, the once-desolate ruins have become a thriving stronghold, populated by the characters, recruits, and allies encountered throughout their journey. The Paladin order that the player helped establish from level 1 finally stands in full force as the culmination of their personal story.
 
 <p align="center">
   <img src="assets/paladin-quests-1.png" width="49%">
