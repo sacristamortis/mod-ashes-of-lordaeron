@@ -23,7 +23,6 @@
 ![Custom Mount](https://img.shields.io/badge/Custom_Mount-In_Progress-orange)
 ![Custom Weapons](https://img.shields.io/badge/Custom_Weapons-In_Progress-orange)
 ![Gameplay Testing](https://img.shields.io/badge/Gameplay_Testing-In_Progress-orange)
-![Final Balancing](https://img.shields.io/badge/Final_Balancing-Pending-lightgrey)
 
 The Order of the Ashen Dawn is an original, extensive class-exclusive campaign developed for Forsaken Paladins. It explores the complex relationship between undeath, the Holy Light, faith, duty, and the surviving traditions of Lordaeron's former knights and priests. Designed to accompany the player throughout their adventures, the Order of the Ashen Dawn features a continuous questline spanning levels 1 to 60. Unlike traditional class quests, which primarily serve to unlock new abilities and gameplay mechanics, the campaign places a strong emphasis on storytelling, introducing original Paladin characters, recurring mentors, and long-term character and faction development.
 
@@ -63,7 +62,7 @@ The expansion places considerable emphasis on developing relationships between t
 
 ### Classic Dungeon Integration
 
-![Gameplay Testing](https://img.shields.io/badge/Gameplay_Testing-Pending-lightgrey)
+![Implementation](https://img.shields.io/badge/Implementation-Pending-lightgrey)
 
 Selected original dungeons form an optional part of the expansion's broader narrative framework.
 
