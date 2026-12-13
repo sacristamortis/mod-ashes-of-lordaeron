@@ -1,5 +1,5 @@
 <h1 align="center">World of Warcraft: The Ashes of Lordaeron</h1>
-
+<div align="center">
 
 ![Status](https://img.shields.io/badge/Status-In_Development-orange)
 ![Platform](https://img.shields.io/badge/Platform-AzerothCore-blue)
@@ -7,8 +7,7 @@
 ![Campaign](https://img.shields.io/badge/Campaign-Level_1--60-gold)
 ![Experience](https://img.shields.io/badge/Experience-Classic+-darkgreen)
 
-
----
+</div>
 
 ## About the Project
 
