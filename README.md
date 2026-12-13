@@ -19,9 +19,6 @@
 
 ### The Order of the Ashen Dawn
 
-![Quest Writing](https://img.shields.io/badge/Quest_Writing-Complete-brightgreen)
-![Scripted Events](https://img.shields.io/badge/Scripted_Events-Implemented-brightgreen)
-![Class Progression](https://img.shields.io/badge/Class_Progression-Implemented-brightgreen)
 ![Ruins of Lordaeron](https://img.shields.io/badge/Ruins_of_Lordaeron-In_Progress-orange)
 ![Custom Mount](https://img.shields.io/badge/Custom_Mount-In_Progress-orange)
 ![Custom Weapons](https://img.shields.io/badge/Custom_Weapons-In_Progress-orange)
@@ -45,10 +42,6 @@ The Forsaken Paladin campaign is entirely independent of its Blood Elf counterpa
 
 ### Quest Expansions
 
-![Quest Expansions](https://img.shields.io/badge/Quest_Expansions-Implemented-brightgreen)
-![Quest Prerequisites](https://img.shields.io/badge/Quest_Prerequisites-Implemented-brightgreen)
-![Narrative Continuity](https://img.shields.io/badge/Narrative_Continuity-Implemented-brightgreen)
-![Regional Transitions](https://img.shields.io/badge/Regional_Transitions-Implemented-brightgreen)
 ![Gameplay Testing](https://img.shields.io/badge/Gameplay_Testing-Pending-lightgrey)
 
 Several original Vanilla quests have been expanded to enrich underdeveloped regions and bring previously unfinished story arcs to a meaningful conclusion. In many cases, these additions also serve as natural narrative transitions, guiding the player towards new zones and points of interest without breaking immersion.
@@ -63,7 +56,6 @@ The prerequisites of certain Vanilla quests have also been revised to improve na
 
 ### Recurring Characters and Companions
 
-![Recurring Characters](https://img.shields.io/badge/Recurring_Characters-Implemented-brightgreen)
 ![Gameplay Testing](https://img.shields.io/badge/Gameplay_Testing-Pending-lightgrey)
 
 The expansion places considerable emphasis on developing relationships between the player and the inhabitants of Lordaeron. Characters encountered during the earliest adventures may return throughout the campaign, appearing in different circumstances as their lives and responsibilities develop.
@@ -71,7 +63,6 @@ The expansion places considerable emphasis on developing relationships between t
 
 ### Classic Dungeon Integration
 
-![Classic Dungeon Integration](https://img.shields.io/badge/Classic_Dungeon_Integration-Implemented-brightgreen)
 ![Gameplay Testing](https://img.shields.io/badge/Gameplay_Testing-Pending-lightgrey)
 
 Selected original dungeons form an optional part of the expansion's broader narrative framework.
@@ -90,10 +81,34 @@ Existing dungeon stories are being expanded through additional context, quest ch
 ## Development Status
 
 **The Ashes of Lordaeron is currently in active development and is not yet a finished public release.** The entire campaign is being developed as a cohesive experience before final narrative acceptance and comprehensive gameplay testing. Development builds should not be considered representative of the finished expansion.
+
+
+| Region | Quests | Progress | Development Status |
+|---|---|---|---|
+| Tirisfal Glades | 34 | ![100%](https://geps.dev/progress/100) | ![Complete](https://img.shields.io/badge/-Complete-brightgreen) |
+| Silverpine Forest | 20 |![50%](https://geps.dev/progress/50) | ![Testing](https://img.shields.io/badge/-Testing-blue) |
+| Hillsbrad Foothills | 30 | ![50%](https://geps.dev/progress/50) | ![Untested](https://img.shields.io/badge/-Untested-lightgrey) |
+| Alterac Mountains | 31 | ![50%](https://geps.dev/progress/50) | ![Untested](https://img.shields.io/badge/-Untested-lightgrey) |
+| Arathi Highlands | 23 | ![50%](https://geps.dev/progress/50) | ![Untested](https://img.shields.io/badge/-Untested-lightgrey) |
+| The Hinterlands | 22 | ![50%](https://geps.dev/progress/50) | ![Untested](https://img.shields.io/badge/-Untested-lightgrey) |
+| Western Plaguelands | 29 | ![50%](https://geps.dev/progress/50) | ![Untested](https://img.shields.io/badge/-Untested-lightgrey) |
+| Eastern Plaguelands | 36 | ![50%](https://geps.dev/progress/50) | ![Untested](https://img.shields.io/badge/-Untested-lightgrey) |
+
+All regional questlines have been written and implemented, including their associated scripted events and encounters. Development has now entered the gameplay testing and refinement phase, focusing on quest functionality, narrative continuity, progression, balancing, and bug fixing. Tirisfal Glades is the first fully tested and validated region, with Silverpine Forest currently undergoing gameplay testing. The remaining regions are implemented and awaiting validation.
+
+Development progress reflects completed milestones rather than the quantity of content implemented. As such, regions marked at 50% already contain their written quests and scripted events, but have yet to undergo comprehensive gameplay testing and final refinement. As such, the number of quests may increase or decrease in the process.
+
+### Class-Exclusive Campaigns
+
+| Campaign | Quests | Progress | Development Status |
+|---|---|---|---|
+| Order of the Ashen Dawn | 66 | ![50%](https://geps.dev/progress/50) | ![Testing](https://img.shields.io/badge/-Testing-blue) |
+
+The Order of the Ashen Dawn has undergone gameplay testing through its level 12 quest and the accompanying scripted event in the Ruins of Lordaeron. Subsequent quests and events remain untested.
+
 ### Phasing
 Phasing has been implemented for selected NPCs and various quest stages throughout the campaign. Hidden NPCs remain invisible until the player comes within proximity, enhancing immersion and creating more natural encounters. As players progress through the zones, NPCs dynamically change their locations to reflect the unfolding narrative and the player's advancement. While the phasing system is fully implemented, extensive testing is currently underway to identify and resolve potential bugs, ensure consistency, and provide a seamless gameplay experience.
 
-![Implementation](https://img.shields.io/badge/Implementation-Complete-success)
 ![Testing](https://img.shields.io/badge/Testing-In%20Progress-orange)
 
 <p align="center">
