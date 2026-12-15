@@ -1,0 +1,12 @@
+The Ashes of Lordaeron (mod-ashes-of-lordaeron)
+Copyright (C) 2026 sacristamortis
+
+The source code, SQL data and story text in this repository are licensed under the
+GNU Affero General Public License, version 3 (see LICENSE).
+
+World of Warcraft, Warcraft and Blizzard Entertainment are trademarks or registered trademarks of
+Blizzard Entertainment, Inc. This project is not affiliated with or endorsed by Blizzard Entertainment.
+
+client/patch-L.MPQ contains game data files (DBC tables, textures, models) derived from the
+World of Warcraft 3.3.5a client, with additions made for this campaign. Those files are not covered by
+the AGPL. They are provided only so that a legally obtained client can display the module's content.
