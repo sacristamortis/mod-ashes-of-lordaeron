@@ -89,7 +89,7 @@ Developing relationships between the player and the inhabitants of Lordaeron has
 3. Re-run CMake and rebuild the server as you normally do.
 4. Start the worldserver. AzerothCore's database updater applies the module's SQL from `data/sql/db-world`
    automatically (keep `Updates.EnableDatabases` including the world database, which is the default).
-5. Client: copy [`client/patch-L.MPQ`](client/README.md) into your WoW `Data` folder and delete the client's
+5. Client: download patch-L.MPQ from the release, then copy into your WoW `Data` folder and delete the client's
    `Cache` folder. Every player needs the patch.
 
 The SQL files are idempotent: applying them again gives the same result.
