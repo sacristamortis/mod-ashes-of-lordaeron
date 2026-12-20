@@ -10,6 +10,7 @@ void AddSC_ashes_hinterlands();
 void AddSC_ashes_western_plaguelands();
 void AddSC_ashes_eastern_plaguelands();
 void AddSC_ashes_field();
+void AddSC_ashes_world_stage();
 void Addmod_ashes_of_lordaeronScripts()
 {
     AddSC_ashes_introductions();
@@ -24,4 +25,5 @@ void Addmod_ashes_of_lordaeronScripts()
     AddSC_ashes_western_plaguelands();
     AddSC_ashes_eastern_plaguelands();
     AddSC_ashes_field();
+    AddSC_ashes_world_stage();
 }

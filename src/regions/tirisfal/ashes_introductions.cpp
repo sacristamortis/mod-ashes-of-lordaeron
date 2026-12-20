@@ -18,108 +18,43 @@
 
 namespace
 {
-constexpr uint32 SceneQuest = 96012, HealQuest = 96010, Host = 9600103;
-constexpr uint32 Required[] = {96001,96006,96007,96009,96010};
+// 2.9.5: the gathering (96012) is a scene of the field engine now, with the five as its actors (ashes_field.cpp).
+// What stays here: Mordren on the field during 96003, and the wounded deathguard in the barn.
+constexpr uint32 HealQuest = 96010;
 using namespace Ashes::PersonalActors;
-struct SceneLine { uint32 speaker, delay, emote; char const* text; };
 #include "ashes_scene_data.h"
 struct State
 {
     ObjectGuid field;
-    std::array<ObjectGuid,5> actors{};
-    bool running = false;
-    uint32 next = 0, remaining = 0, poll = 0, phase = 0;
+    uint32 phase = 0;
 };
 // Map threads can update different players simultaneously. No raw object pointer survives a tick.
 std::map<ObjectGuid, State> states;
 std::mutex stateLock;
 
 bool Eligible(Player* p) { return p->getRace(true) == RACE_UNDEAD_PLAYER && p->getClass() == CLASS_PALADIN && p->IsAlive(); }
-bool Ready(Player* p)
-{
-    if (!Eligible(p) || p->GetLevel() < 12 || p->GetQuestStatus(SceneQuest) != QUEST_STATUS_INCOMPLETE)
-        return false;
-    for (uint32 id : Required)
-        if (!p->GetQuestRewardStatus(id)) return false;
-    return true;
-}
-bool AtMeeting(Player* p) { return Near(p,Gathering[0],13.0f); }
-void ResetScene(Player* p, State& s)
-{
-    for (ObjectGuid& g : s.actors) Remove(p,g);
-    s.running=false; s.next=0; s.remaining=0;
-}
-bool AllPresent(Player* p, State const& s)
-{
-    for (auto const& g:s.actors) if (!Find(p,g)) return false;
-    return true;
-}
 void Cleanup(Player* p)
 {
     std::lock_guard<std::mutex> l(stateLock);
     auto it=states.find(p->GetGUID()); if(it==states.end()) return;
-    Remove(p,it->second.field); ResetScene(p,it->second); states.erase(it);
+    Remove(p,it->second.field); states.erase(it);
 }
-void Tick(Player* p, uint32 diff)
+void Tick(Player* p, uint32 /*diff*/)
 {
     std::lock_guard<std::mutex> l(stateLock);
     auto it=states.find(p->GetGUID());
-    // Allocate state only while relevant; leave all other races/classes and world areas alone.
     bool valid=Eligible(p) && p->GetMapId()==0 && p->IsInWorld();
-    if (!valid)
-    {
-        if(it!=states.end()){Remove(p,it->second.field);ResetScene(p,it->second);states.erase(it);}return;
-    }
     auto status=p->GetQuestStatus(96003);
-    bool needField=Near(p,Field,24.0f) && (status==QUEST_STATUS_INCOMPLETE || status==QUEST_STATUS_COMPLETE || (p->GetQuestRewardStatus(96003) && p->GetQuestStatus(96004)==QUEST_STATUS_NONE && !p->GetQuestRewardStatus(96004)));
-    bool needScene=Ready(p) && AtMeeting(p);
-    if(!needField && !needScene && it==states.end())return;
+    bool needField=valid && Near(p,Field,24.0f) && (status==QUEST_STATUS_INCOMPLETE || status==QUEST_STATUS_COMPLETE || (p->GetQuestRewardStatus(96003) && p->GetQuestStatus(96004)==QUEST_STATUS_NONE && !p->GetQuestRewardStatus(96004)));
+    if(!needField)
+    {
+        if(it!=states.end()){Remove(p,it->second.field);states.erase(it);}
+        return;
+    }
     State& s=states[p->GetGUID()];
-    // Personal actors inherit the phase at creation. Recreate them after a phase transition;
-    // never alter the player's phase mask or continue a scene with stale actors.
-    if(s.phase!=p->GetPhaseMask())
-    {
-        Remove(p,s.field); ResetScene(p,s); s.phase=p->GetPhaseMask(); s.poll=0;
-    }
-    if(!needField)Remove(p,s.field);
-    if(!needScene)ResetScene(p,s);
-    if(!needField && !needScene){states.erase(p->GetGUID());return;}
-    if(s.poll<=diff)
-    {
-        s.poll=1000;
-        if(needField && !Find(p,s.field))
-        {
-            s.field.Clear(); if(Creature* c=Spawn(p,Field,120000))s.field=c->GetGUID();
-        }
-        if(needScene && !AllPresent(p,s))
-        {
-            // Losing any actor mid-scene invalidates the run; no partial completion.
-            ResetScene(p,s);
-            for(std::size_t n=0;n<s.actors.size();++n)
-            {
-                Creature* c=Spawn(p,Gathering[n],180000);
-                if(!c){ResetScene(p,s);break;}
-                s.actors[n]=c->GetGUID();
-            }
-        }
-    }
-    else s.poll-=diff;
-    if(!needScene || !s.running)return;
-    if(!AllPresent(p,s) || p->IsInCombat() || !p->IsWithinLOSInMap(Find(p,s.actors[0]))) {ResetScene(p,s);return;}
-    if(s.remaining>diff){s.remaining-=diff;return;}
-    if(s.next==std::size(Lines))
-    {
-        // The last line has finished. The pinned PlayerQuest.cpp method is direct player credit,
-        // unlike SmartAI action 33 which can reward a whole group. No other quest uses this entry.
-        if(Ready(p))p->KilledMonsterCredit(Host);
-        ResetScene(p,s);return;
-    }
-    SceneLine const& line=Lines[s.next++];std::string text=line.text;
-    for (std::size_t n=text.find("$n");n!=std::string::npos;n=text.find("$n",n+p->GetName().size()))text.replace(n,2,p->GetName());
-    Creature* speaker=Find(p,s.actors[line.speaker]);
-    speaker->Say(text,LANG_UNIVERSAL);
-    if(line.emote)speaker->HandleEmoteCommand(line.emote);   // one-shot gesture; never changes the scene state
-    s.remaining=line.delay;
+    // Personal actors inherit the phase at creation. Recreate them after a phase transition.
+    if(s.phase!=p->GetPhaseMask()){Remove(p,s.field);s.phase=p->GetPhaseMask();}
+    if(!Find(p,s.field)){s.field.Clear();if(Creature* c=Spawn(p,Field,120000))s.field=c->GetGUID();}
 }
 
 class ashes_player : public PlayerScript
@@ -130,28 +65,12 @@ public:
     void OnPlayerBeforeLogout(Player* p) override {Cleanup(p);}
     bool OnPlayerBeforeTeleport(Player* p,uint32,float,float,float,float,uint32,Unit*) override {Cleanup(p);return true;}
 };
+// The old gathering host keeps its script name in the world database; it does nothing any more.
 class ashes_gathering : public CreatureScript
 {
 public:
     ashes_gathering():CreatureScript("ashes_gathering"){}
-    bool OnGossipHello(Player* p, Creature* c) override
-    {
-        std::lock_guard<std::mutex> l(stateLock);
-        auto it=states.find(p->GetGUID());
-        if(it==states.end() || !Ready(p) || !AtMeeting(p) || it->second.actors[0]!=c->GetGUID() || !AllPresent(p,it->second))return true;
-        if(!it->second.running && !p->IsInCombat())AddGossipItemFor(p,GOSSIP_ICON_CHAT,"Everyone is here, Brother Aldric. Say your oath.",GOSSIP_SENDER_MAIN,GOSSIP_ACTION_INFO_DEF+1);
-        SendGossipMenuFor(p,p->GetGossipTextId(c),c->GetGUID());return true;
-    }
-    bool OnGossipSelect(Player* p,Creature* c,uint32 sender,uint32 action) override
-    {
-        CloseGossipMenuFor(p);
-        std::lock_guard<std::mutex> l(stateLock);
-        auto it=states.find(p->GetGUID());
-        if(it==states.end() || sender!=GOSSIP_SENDER_MAIN || action!=GOSSIP_ACTION_INFO_DEF+1 || !Ready(p) || !AtMeeting(p) || p->IsInCombat())return true;
-        State& s=it->second;
-        if(s.actors[0]!=c->GetGUID() || s.running || !AllPresent(p,s) || !p->IsWithinDistInMap(c,5.0f) || !p->IsWithinLOSInMap(c))return true;
-        s.running=true;s.next=0;s.remaining=1000;return true;
-    }
+    bool OnGossipHello(Player*, Creature*) override { return false; }
 };
 // Personal witness scene, separate from the tested gathering. No player healing is required.
 constexpr uint32 Patient=9600199;
@@ -218,7 +137,7 @@ void PatientTick(Player* p,uint32 diff) {
     if(s.remaining>diff){s.remaining-=diff;return;}
     switch(s.step) {
     case 1:
-        c->Say("If you can get this arm working, sister, I shall count myself fortunate.",LANG_UNIVERSAL);
+        c->Say("I don't... need your... arngh, blasted Light!",LANG_UNIVERSAL);
         s.step=2;s.remaining=4000;break;
     case 2:
         nurse->Say("Hold still. I have you.",LANG_UNIVERSAL);
@@ -227,14 +146,14 @@ void PatientTick(Player* p,uint32 diff) {
         nurse->CastSpell(c,HolyLight,true);
         s.step=3;s.remaining=2600;break;
     case 3:
-        c->Say("It burns... it's like the crypt fire. Sister, stop!",LANG_UNIVERSAL);
+        c->Say("It burns... stop! Stop!",LANG_UNIVERSAL);
         s.step=4;s.remaining=3000;break;
     case 4:
         nurse->Say("It's closing. I can feel it closing. Only a little longer, I promise you.",LANG_UNIVERSAL);
         nurse->CastSpell(c,HolyLight,true);
         s.step=5;s.remaining=2600;break;
     case 5:
-        c->Say("Please...",LANG_UNIVERSAL);
+        c->Say("Paladin... scum!",LANG_UNIVERSAL);
         c->SetCorpseDelay(3600);c->SetHealth(0);c->setDeathState(DeathState::JustDied);
         s.step=6;s.remaining=3200;break;
     case 6:

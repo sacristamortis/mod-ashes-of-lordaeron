@@ -1,136 +1,317 @@
-// AL-0.4 regional candidate; existing sites, personal transient actors, direct player credit.
+// Alterac Mountains 2.9.1: the turned bloodstone, the archmage who leaves, the captives beside the night wagon, and
+// the people who come out of hiding at the hollows.
+// Every spoken scene of the region belongs to the shared field engine.
 #include "ScriptMgr.h"
 #include "Player.h"
 #include "Creature.h"
 #include "GameObject.h"
+#include "Map.h"
+#include "Item.h"
+#include "ItemScript.h"
 #include "ScriptedCreature.h"
-#include "SpellInfo.h"
 #include "ScriptedGossip.h"
-#include "../../shared/PersonalActors.h"
-#include <array>
-#include <algorithm>
-#include <cmath>
-#include <map>
-#include <iterator>
-#include <mutex>
-namespace {
-using namespace Ashes::PersonalActors;
-enum class Mode { Observe, Companion, Heal };
-struct Site { uint32 quest,entry,anchor,zone,min; float x,y,z; Mode mode; char const* first; char const* second; char const* question; char const* confirm; };
+#include "Spell.h"
+#include "TemporarySummon.h"
+#include "WorldSession.h"
 #include "ashes_alterac_sites.h"
-struct State { ObjectGuid actor; uint32 entry=0, step=0, delay=0, poll=0, age=0, initialHealth=0, observedHealth=0, offered=0; bool healPending=false; };
-std::map<ObjectGuid,State> active;
-std::mutex guard;
-bool Base(Player* p) { return p->IsInWorld() && p->IsAlive() && p->GetMapId()==0 && p->getRace(true)==RACE_UNDEAD_PLAYER && (p->GetPhaseMask()&1u) && !p->IsInCombat() && !p->IsMounted() && !p->IsInFlight() && !p->GetVehicle(); }
-bool Ready(Player* p, Site const& s) {
-    return Base(p) && p->GetLevel()>=s.min && (s.mode!=Mode::Heal || p->getClass()==CLASS_PALADIN) && p->GetQuestStatus(s.quest)==QUEST_STATUS_INCOMPLETE && !p->GetReqKillOrCastCurrentCount(s.quest,s.entry);
-}
-bool AtSite(Player* p,Site const& s) {
-    float dx=p->GetPositionX()-s.x,dy=p->GetPositionY()-s.y,dz=p->GetPositionZ()-s.z;
-    if (s.mode==Mode::Heal) {
-        // Actual open ground chosen by the player, not a guessed static floor coordinate.
-        if (dx*dx+dy*dy<36.f || dx*dx+dy*dy>225.f || std::abs(dz)>3.f) return false;
-        Creature* anchor=p->FindNearestCreature(s.anchor,20.f,true);
-        return anchor && (anchor->GetPhaseMask()&p->GetPhaseMask()) && p->IsWithinLOSInMap(anchor);
-    }
-    if(dx*dx+dy*dy+dz*dz>64.f || std::abs(dz)>3.f) return false;
-    GameObject* go=p->FindNearestGameObject(s.anchor,9.f,true);
-    return go && (go->GetPhaseMask()&p->GetPhaseMask()) && p->IsWithinLOSInMap(go);
-}
-void Reset(Player* p,State& s) { Remove(p,s.actor);s.entry=0;s.step=0;s.delay=0;s.age=0;s.initialHealth=0;s.observedHealth=0;s.offered=0;s.healPending=false; }
-void Cleanup(Player* p) { std::lock_guard<std::mutex> l(guard); auto it=active.find(p->GetGUID()); if(it!=active.end()){Reset(p,it->second);active.erase(it);} }
-Site const* Select(Player* p) {
-    for(auto const& s:Sites) if(Ready(p,s) && AtSite(p,s)) return &s;
-    return nullptr;
-}
-void Tick(Player* p,uint32 diff) {
-    // Cheap gate before locking, no persistent record for unrelated characters.
-    bool relevant=false;
-    if(Base(p)) for(auto const& s:Sites) if(p->GetQuestStatus(s.quest)==QUEST_STATUS_INCOMPLETE){relevant=true;break;}
-    std::lock_guard<std::mutex> l(guard);
-    auto it=active.find(p->GetGUID());
-    if(!relevant){if(it!=active.end()){Reset(p,it->second);active.erase(it);}return;}
-    State& st=active[p->GetGUID()];
-    if(st.poll>diff){st.poll-=diff;return;} st.poll=500;
-    Site const* s=Select(p);
-    if(!s){Reset(p,st);return;}
-    if(st.entry!=s->entry){Reset(p,st);st.entry=s->entry;}
-    if(s->mode==Mode::Observe){
-        // Require a continuous brief inspection, not credit from a passing mount or combat.
-        st.age+=500;if(st.age>=1500){p->KilledMonsterCredit(s->entry);Reset(p,st);}return;
-    }
-    if(st.actor && (!Find(p,st.actor) || !p->IsWithinDistInMap(Find(p,st.actor),8.f) || !p->IsWithinLOSInMap(Find(p,st.actor)))){Reset(p,st);return;}
-    if(!st.actor){
-        ActorPosition pos{s->entry,p->GetPositionX(),p->GetPositionY(),p->GetPositionZ(),p->GetOrientation()};
-        Creature* c=Spawn(p,pos,45000);if(!c){Reset(p,st);return;}
-        st.actor=c->GetGUID();st.step=0;st.delay=2000;st.age=0;
-        if(s->mode==Mode::Heal){st.initialHealth=std::max<uint32>(1,c->GetMaxHealth()/4);c->SetHealth(st.initialHealth);st.observedHealth=st.initialHealth;}
-        c->Say(s->first,LANG_UNIVERSAL);return;
-    }
-    st.age+=500;if(st.age>=40000){Reset(p,st);return;}
-    if(s->mode==Mode::Heal){
-        Creature* actor=Find(p,st.actor);if(!actor){Reset(p,st);return;}
-        uint32 hp=actor->GetHealth();
-        if(st.healPending && hp>st.initialHealth && hp>st.observedHealth){
-            actor->Say(s->second,LANG_UNIVERSAL);p->KilledMonsterCredit(s->entry);Reset(p,st);return;
+#include <algorithm>
+#include <list>
+namespace
+{
+using namespace Ashes::Alterac;
+enum Spells : uint32 { ArcaneBurst = 35426, Teleport = 41232, Frostbolt = 20792, ChainsOfIce = 512 };   // the first two are only for show
+constexpr float Reach = 20.0f;
+
+// The stone opens the bracers of one Elemental Slave. The slave that stood in the ruins is gone for a while, and a
+// figure of this player's own sits down where it stood.
+class ashes_turned_bloodstone final : public ItemScript
+{
+public:
+    ashes_turned_bloodstone() : ItemScript("ashes_turned_bloodstone") { }
+    bool OnUse(Player* p, Item* item, SpellCastTargets const& /*targets*/) override
+    {
+        p->SendEquipError(EQUIP_ERR_NONE, item);   // frees the item button on the client
+        if (p->GetQuestStatus(StoneQuest) != QUEST_STATUS_INCOMPLETE)
+            return true;
+        if (p->IsMounted())
+        {
+            p->GetSession()->SendAreaTriggerMessage("You can't do that while mounted.");
+            return true;
         }
-        // A wrong spell or an earlier heal is not proof of this owner's successful Holy Light.
-        st.healPending=false;st.observedHealth=hp;
-        if(hp>=actor->GetMaxHealth())Reset(p,st); // A fully healed wrong-spell patient must be retryable.
-    }
-    // Companion credit is awarded only through explicit owner gossip.
-}
-class ashes_al_player : public PlayerScript {
-public: ashes_al_player():PlayerScript("ashes_al_player"){}
-    void OnPlayerUpdate(Player* p,uint32 diff) override {Tick(p,diff);}
-    void OnPlayerBeforeLogout(Player* p) override {Cleanup(p);}
-    bool OnPlayerBeforeTeleport(Player* p,uint32,float,float,float,float,uint32,Unit*) override {Cleanup(p);return true;}
-};
-// Only the actual personal actor, correct active quest, current site and owner may interact.
-Site const* CompanionSite(Player* p,Creature* c,State const& st){
-    if(!c || st.actor!=c->GetGUID() || !p->IsWithinDistInMap(c,5.f) || !p->IsWithinLOSInMap(c))return nullptr;
-    for(auto const& s:Sites)if(s.mode==Mode::Companion && s.entry==st.entry && Ready(p,s) && AtSite(p,s))return &s;
-    return nullptr;
-}
-class ashes_al_companion : public CreatureScript {
-public: ashes_al_companion():CreatureScript("ashes_al_companion"){}
-    bool OnGossipHello(Player* p,Creature* c) override {
-        std::lock_guard<std::mutex> l(guard);
-        auto it=active.find(p->GetGUID());if(it==active.end())return true;
-        State& st=it->second;auto s=CompanionSite(p,c,st);if(!s || st.step>1)return true;
-        st.offered=GOSSIP_ACTION_INFO_DEF+1+st.step;
-        AddGossipItemFor(p,GOSSIP_ICON_CHAT,st.step==0?s->question:s->confirm,GOSSIP_SENDER_MAIN,st.offered);
-        SendGossipMenuFor(p,p->GetGossipTextId(c),c->GetGUID());return true;
-    }
-    bool OnGossipSelect(Player* p,Creature* c,uint32 sender,uint32 action) override {
-        CloseGossipMenuFor(p);
-        std::lock_guard<std::mutex> l(guard);
-        auto it=active.find(p->GetGUID());if(it==active.end() || sender!=GOSSIP_SENDER_MAIN)return true;
-        State& st=it->second;auto s=CompanionSite(p,c,st);if(!s || st.step>1 || action!=st.offered || action!=GOSSIP_ACTION_INFO_DEF+1+st.step)return true;
-        st.offered=0;
-        if(st.step==0){c->Say(s->second,LANG_UNIVERSAL);st.step=1;return true;}
-        p->KilledMonsterCredit(s->entry);st.step=2; // Despawn on next tick, not inside gossip callback.
+        auto fits = [p](Creature* c)
+        {
+            return c && c->GetEntry() == ElementalSlave && c->IsAlive() && p->IsWithinDist(c, Reach) && p->IsWithinLOSInMap(c);
+        };
+        Creature* slave = p->GetSelectedUnit() ? p->GetSelectedUnit()->ToCreature() : nullptr;
+        if (!fits(slave))
+        {
+            slave = nullptr;
+            std::list<Creature*> near;
+            p->GetCreatureListWithEntryInGrid(near, ElementalSlave, Reach);
+            for (Creature* c : near)
+                if (fits(c) && (!slave || p->GetDistance(c) < p->GetDistance(slave)))
+                    slave = c;
+        }
+        if (!slave)
+        {
+            p->GetSession()->SendAreaTriggerMessage("No Elemental Slave is near enough.");
+            return true;
+        }
+        Position const at = slave->GetPosition();
+        uint32 const look = slave->GetDisplayId();
+        slave->CombatStop(true);
+        slave->DespawnOrUnsummon(0ms, 60s);
+        p->SetFacingTo(p->GetAngle(at.GetPositionX(), at.GetPositionY()));
+        p->HandleEmoteCommand(EMOTE_ONESHOT_POINT);
+        if (TempSummon* free = p->SummonCreature(FreedBody, at.GetPositionX(), at.GetPositionY(), at.GetPositionZ(), at.GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, 14000, nullptr, true))
+        {
+            free->SetDisplayId(look);
+            free->SetImmuneToAll(true);
+            free->CastSpell(free, ArcaneBurst, true);
+            free->SetStandState(UNIT_STAND_STATE_SIT);
+        }
+        p->KilledMonsterCredit(FreedCredit);
         return true;
     }
 };
-class ashes_al_outrider : public CreatureScript {
-public: ashes_al_outrider():CreatureScript("ashes_al_outrider"){}
-    struct AI : ScriptedAI {
-        explicit AI(Creature* c):ScriptedAI(c){}
-        void SpellHit(Unit* caster,SpellInfo const* spell) override {
-            if(!caster || !spell || std::find(std::begin(HealRanks),std::end(HealRanks),spell->Id)==std::end(HealRanks))return;
-            Player* p=caster->ToPlayer();if(!p)return;
-            std::lock_guard<std::mutex> l(guard);
-            auto it=active.find(p->GetGUID()); if(it==active.end())return;
-            State& st=it->second;auto site=std::find_if(std::begin(Sites),std::end(Sites),[&](Site const& x){return x.mode==Mode::Heal && x.entry==st.entry;});if(site==std::end(Sites))return;auto const& s=*site;
-            if(st.entry!=s.entry || st.actor!=me->GetGUID() || !Ready(p,s) || !AtSite(p,s) || !p->IsWithinDistInMap(me,8.f) || !p->IsWithinLOSInMap(me))return;
-            // Actual targeted Holy Light hit, not a self-aura, proximity or group credit.
-            // Engine effect ordering and actual restored HP remain native/live acceptance gates.
-            st.healPending=true;
-            // No despawn inside the spell callback; next tick cleans up, TTL is a backstop.
+
+// The archmage fights until he has little left, says one thing, and is gone.
+class ashes_ansirem final : public CreatureScript
+{
+public:
+    ashes_ansirem() : CreatureScript("ashes_ansirem") { }
+    struct AI : ScriptedAI
+    {
+        AI(Creature* c) : ScriptedAI(c) { }
+        uint32 bolt = 0, ice = 5000, leave = 0, step = 0;
+        ObjectGuid player;
+        void Reset() override { bolt = 0; ice = 5000; }
+        void DamageTaken(Unit* by, uint32& damage, DamageEffectType, SpellSchoolMask) override
+        {
+            uint32 const floor = me->CountPctFromMaxHealth(20);
+            if (step)
+            {
+                damage = 0;
+                return;
+            }
+            if (me->GetHealth() > damage + floor)
+                return;
+            damage = me->GetHealth() > floor ? me->GetHealth() - floor : 0;
+            step = 1;
+            leave = 1200;
+            if (Player* p = by ? by->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr)
+                player = p->GetGUID();
+            else if (TempSummon* t = me->ToTempSummon())
+                player = t->GetSummonerGUID();
+            me->InterruptNonMeleeSpells(true);
+            me->RemoveAllAuras();
+            me->CombatStop(true);
+            me->SetReactState(REACT_PASSIVE);
+            me->SetImmuneToAll(true);
+            me->GetMotionMaster()->Clear();
+            me->GetMotionMaster()->MoveIdle();
+            me->StopMoving();
+        }
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            if (!step)
+                ScriptedAI::EnterEvadeMode(why);
+        }
+        void UpdateAI(uint32 diff) override
+        {
+            if (step)
+            {
+                if (leave > diff)
+                {
+                    leave -= diff;
+                    return;
+                }
+                Player* p = ObjectAccessor::GetPlayer(*me, player);
+                if (step == 1)
+                {
+                    if (p)
+                        me->SetFacingToObject(p);
+                    me->Say("We are not running from you.", LANG_UNIVERSAL);
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_NO);
+                    step = 2;
+                    leave = 3600;
+                }
+                else if (step == 2)
+                {
+                    me->CastSpell(me, Teleport, true);
+                    step = 3;
+                    leave = 900;
+                }
+                else
+                {
+                    if (p && p->GetQuestStatus(ArchmageQuest) == QUEST_STATUS_INCOMPLETE)
+                        p->KilledMonsterCredit(Archmage);
+                    me->DespawnOrUnsummon();
+                }
+                return;
+            }
+            if (!UpdateVictim())
+                return;
+            bolt = bolt > diff ? bolt - diff : 0;
+            ice = ice > diff ? ice - diff : 0;
+            if (me->HasUnitState(UNIT_STATE_CASTING))
+                return;
+            if (!ice)
+            {
+                DoCastVictim(ChainsOfIce);
+                ice = 11000;
+            }
+            else if (!bolt)
+            {
+                DoCastVictim(Frostbolt);
+                bolt = 3600;
+            }
+            DoMeleeAttackIfReady();
         }
     };
-    CreatureAI* GetAI(Creature* c) const override {return new AI(c);}
+    CreatureAI* GetAI(Creature* c) const override { return new AI(c); }
+};
+
+// Five people stand roped in a line. Each is cut loose once and stays to be counted.
+class ashes_captive final : public CreatureScript
+{
+public:
+    ashes_captive() : CreatureScript("ashes_captive") { }
+    struct AI : ScriptedAI
+    {
+        AI(Creature* c) : ScriptedAI(c) { }
+        bool loose = false;
+        uint32 look = 1000;
+        Player* Mine() const
+        {
+            TempSummon* t = me->ToTempSummon();
+            return t ? ObjectAccessor::GetPlayer(*me, t->GetSummonerGUID()) : nullptr;
+        }
+        void UpdateAI(uint32 diff) override
+        {
+            if (loose || look > diff)
+            {
+                look = look > diff ? look - diff : 0;
+                return;
+            }
+            look = 1000;
+            Player* p = Mine();
+            if (p && p->GetQuestStatus(WagonQuest) != QUEST_STATUS_INCOMPLETE)
+            {
+                loose = true;
+                me->SetStandState(UNIT_STAND_STATE_STAND);
+            }
+        }
+    };
+    CreatureAI* GetAI(Creature* c) const override { return new AI(c); }
+    static AI* Of(Player* p, Creature* c)
+    {
+        AI* ai = CAST_AI(AI, c->AI());
+        return ai && !ai->loose && ai->Mine() == p && p->GetQuestStatus(WagonQuest) == QUEST_STATUS_INCOMPLETE && !p->IsInCombat() ? ai : nullptr;
+    }
+    bool OnGossipHello(Player* p, Creature* c) override
+    {
+        p->PrepareGossipMenu(c, CaptiveMenu, true);
+        if (Of(p, c))
+            AddGossipItemFor(p, GOSSIP_ICON_CHAT, "Hold still. I will cut the rope.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+        p->SendPreparedGossip(c);
+        return true;
+    }
+    bool OnGossipSelect(Player* p, Creature* c, uint32 /*sender*/, uint32 /*action*/) override
+    {
+        CloseGossipMenuFor(p);
+        AI* ai = Of(p, c);
+        if (!ai)
+            return true;
+        // 2.9.6: nobody thanks a corpse for a knife at his ropes. They flinch, and some spit.
+        static uint32 const flinch[] = { EMOTE_ONESHOT_COWER, EMOTE_ONESHOT_RUDE, EMOTE_ONESHOT_COWER, EMOTE_ONESHOT_NO, EMOTE_ONESHOT_RUDE };
+        static char const* const words[] = { "Don't touch me! Get it off, get it off, and get away from me.", "Rotting thing. Don't think we owe you for this.", "",
+                                             "I'd sooner have stayed in the wagon.", "Keep your hands where I can see them, corpse." };
+        uint32 const count = std::min<uint32>(p->GetReqKillOrCastCurrentCount(WagonQuest, Captive), 4);
+        ai->loose = true;
+        p->HandleEmoteCommand(EMOTE_ONESHOT_KNEEL);
+        c->SetStandState(UNIT_STAND_STATE_STAND);
+        c->SetFacingToObject(p);
+        if (*words[count])
+            c->Say(words[count], LANG_UNIVERSAL);
+        c->HandleEmoteCommand(flinch[count]);
+        p->KilledMonsterCredit(Captive);
+        return true;
+    }
+};
+
+// Bread has been left at a hollow. Somebody was there all the time.
+class ashes_hollow final : public GameObjectScript
+{
+public:
+    ashes_hollow() : GameObjectScript("ashes_hollow") { }
+    bool OnGossipHello(Player* p, GameObject* go) override
+    {
+        if (p->GetQuestStatus(BreadQuest) == QUEST_STATUS_INCOMPLETE && !p->GetReqKillOrCastCurrentCount(BreadQuest, -int32(go->GetEntry())))
+        {
+            float const a = go->GetAngle(p) + 2.2f;
+            float const x = go->GetPositionX() + 1.8f * std::cos(a), y = go->GetPositionY() + 1.8f * std::sin(a);
+            float z = go->GetMap()->GetHeight(p->GetPhaseMask(), x, y, go->GetPositionZ() + 2.0f, true, 6.0f);
+            if (!std::isfinite(z) || std::abs(z - go->GetPositionZ()) > 2.0f)
+                z = go->GetPositionZ();
+            if (TempSummon* c = p->SummonCreature(go->GetEntry() == FirstHollow ? FirstHider : SecondHider, x, y, z,
+                Position::NormalizeOrientation(a + float(M_PI) - 2.2f), TEMPSUMMON_TIMED_DESPAWN, 14000, nullptr, true))
+                c->SetImmuneToAll(true);
+        }
+        return false;   // the object itself does the counting
+    }
+};
+class ashes_hider final : public CreatureScript
+{
+public:
+    ashes_hider() : CreatureScript("ashes_hider") { }
+    struct AI : ScriptedAI
+    {
+        AI(Creature* c) : ScriptedAI(c) { me->SetStandState(UNIT_STAND_STATE_KNEEL); }
+        uint32 step = 0, wait = 1300;
+        void UpdateAI(uint32 diff) override
+        {
+            if (wait > diff)
+            {
+                wait -= diff;
+                return;
+            }
+            TempSummon* t = me->ToTempSummon();
+            Player* p = t ? ObjectAccessor::GetPlayer(*me, t->GetSummonerGUID()) : nullptr;
+            bool const first = me->GetEntry() == FirstHider;
+            switch (step++)
+            {
+                case 0:
+                    me->SetStandState(UNIT_STAND_STATE_STAND);
+                    if (p)
+                        me->SetFacingToObject(p);
+                    wait = 900;
+                    break;
+                case 1:
+                    me->Say(first ? "Stay back! I saw your face. Leave it there and go, and take your stink with you."
+                                  : "Is it poisoned? It would be just like your lot, to fatten us first. Go on, get away from us.", LANG_UNIVERSAL);
+                    me->HandleEmoteCommand(first ? EMOTE_ONESHOT_RUDE : EMOTE_ONESHOT_COWER);
+                    wait = 3800;
+                    break;
+                case 2:
+                    me->HandleEmoteCommand(first ? EMOTE_ONESHOT_NO : EMOTE_ONESHOT_CRY);
+                    wait = 2800;
+                    break;
+                case 3:
+                    me->SetStandState(UNIT_STAND_STATE_KNEEL);
+                    wait = 1600;
+                    break;
+                default:
+                    me->DespawnOrUnsummon();
+                    wait = 60000;
+                    break;
+            }
+        }
+    };
+    CreatureAI* GetAI(Creature* c) const override { return new AI(c); }
 };
 }
-void AddSC_ashes_alterac() {new ashes_al_player();new ashes_al_companion();new ashes_al_outrider();}
+void AddSC_ashes_alterac()
+{
+    new ashes_turned_bloodstone(); new ashes_ansirem(); new ashes_captive(); new ashes_hollow(); new ashes_hider();
+}

@@ -16,6 +16,21 @@ Every player needs `patch-L.MPQ`.
 | `DBFilesClient\CreatureDisplayInfo.dbc`, `CreatureDisplayInfoExtra.dbc`, `CreatureModelData.dbc` | Appearances of the campaign's principal characters and the mount models |
 | `Textures\BakedNPCTextures\AshesPrincipal1-5.blp` | Baked textures for those characters |
 | `Creature\UndeadHorse\Ashes*`, `Creature\MountedDeathKnight\Ashes*` | The Paladin mount models |
+| `DBFilesClient\GameObjectDisplayInfo.dbc` | The appearance of one object of the Alterac Mountains |
+
+## Optional: the city model (`tools/add_city.py`)
+One late scene in the Alterac Mountains shows a large building model. It is a one-third copy of a model every
+3.3.5a client already has, so the module does not ship it: the tool makes the copy from your own client and adds it,
+with its flight path (`TransportAnimation.dbc`) and appearance row, to `patch-L.MPQ`. Run it once and give the
+result to your players, or let each player run it.
+
+```bash
+python3 tools/add_city.py --data "/path/to/WoW/Data" --storm /path/to/libstorm.so
+```
+Copy `patch-L.MPQ` into `Data` first. It needs Python 3.8+ and [StormLib](https://github.com/ladislav-zezula/StormLib)
+(`libstorm.so` on Linux, `StormLib.dll` on Windows). It never writes to Blizzard's archives, keeps the old file as
+`patch-L.MPQ.before-city`, refuses to run twice, and stops without changing anything if a patch that outranks `L`
+has its own `TransportAnimation.dbc` or `GameObjectDisplayInfo.dbc`. Without it, that scene plays without the model.
 
 ## Other client patches
 WoW loads `patch-*.MPQ` files in order, and a later patch wins when two contain the same file
