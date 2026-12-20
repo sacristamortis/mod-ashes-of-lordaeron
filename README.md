@@ -17,7 +17,7 @@
 
 <img src="assets/forsaken-paladin.png">
 
-An extensive class-exclusive campaign has been developed for the Forsaken Paladins. It explores the complex relationship between undeath, the Holy Light, faith, duty, and the surviving traditions of Lordaeron's former knights and priests. Designed to accompany the player throughout their adventures, the Order of the Ashen Dawn features a continuous questline spanning levels 1 to 60. Unlike traditional class quests, which primarily serve to unlock new abilities and gameplay mechanics, the campaign places a strong emphasis on storytelling; with over 66 quests, tightly connected with the stories throughout the different regions.
+An extensive class-exclusive campaign has been developed for the Forsaken Paladin. It explores the complex relationship between undeath, the Holy Light, faith, duty, and the surviving traditions of Lordaeron's former knights and priests. Designed to accompany the player throughout their adventures, the Order of the Ashen Dawn features a continuous questline spanning levels 1 to 60. Unlike traditional class quests, which primarily serve to unlock new abilities and gameplay mechanics, the campaign places a strong emphasis on storytelling; with over 66 quests, tightly connected with the stories throughout the different regions.
 
 <img src="assets/quest-hubs.png">
 
@@ -27,7 +27,7 @@ The prerequisites of certain Vanilla quests have also been revised to improve na
 
 <img src="assets/animated-events.png">
 
-Major corner stones throughout the different regions have received special attention (within the bounds of the 3.3.5a engine). From the siege of Stromgarde in Arathi Highlands, the coming of Naxxramas over the Eastern Plaguelands, to even the rising of Dalaran city from the ruins. Small moments that enrich the story telling in-game, without taking control from the player away. NPC's now emote during their quest dialogues, move throughout their camps and villages, and over a dozen have received new animations, to further immerse yourself in the world.
+Major corner stones throughout the different regions have received special attention (within the bounds of the 3.3.5a engine). From the siege of Stromgarde in Arathi Highlands, the coming of Naxxramas over the Eastern Plaguelands, to even the rising of Dalaran city from the ruins. Small moments that enrich the story telling in-game, without taking control from the player away. NPC's now emote during their quest dialogues, and over a dozen have received new animations to further immerse yourself in the world.
 
 [![Video preview](https://img.youtube.com/vi/jbzrhKa5qPA/maxresdefault.jpg)](https://www.youtube.com/watch?v=jbzrhKa5qPA)
 
@@ -35,7 +35,7 @@ Major corner stones throughout the different regions have received special atten
 
 To feel that your every step and action matters, many quest chains received phased world changes attached to them. The Battle for Hillsbrad now plays out visually as well, with the town changing as the quest chain progresses. Smaller phased world events also occur in different parts of Lordaeron; may that be the Rot Gnoll problem in Tirisfal, the Ambermill mystery, or the clearing of the Ruins of Alterac. This also goes hand in hand with animated events, bringing a visual side to your characters progression through the Forsaken campaign.
 
-Yet this is also touches on developing relationships between the player and the inhabitants of Lordaeron. Characters encountered during the earliest adventures may return throughout the campaign, appearing in different circumstances as their lives and responsibilities develop.
+Developing relationships between the player and the inhabitants of Lordaeron has also been touched upon. Characters encountered during the earliest adventures may return throughout the campaign, appearing in different circumstances as their lives and responsibilities develop.
 
 
 
