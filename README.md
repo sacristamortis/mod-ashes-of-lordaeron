@@ -39,7 +39,7 @@ Developing relationships between the player and the inhabitants of Lordaeron has
 
 
 
-**Public alpha 0.2.0.**
+# Public alpha 0.2.0.
 
 > **Spoilers.** The SQL files contain every line of the story. If you want to play it fresh, don't read them.
 
