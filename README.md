@@ -39,7 +39,7 @@ Developing relationships between the player and the inhabitants of Lordaeron has
 
 
 
-# Public alpha 0.2.0.
+# Public alpha 0.3.0.
 
 > **Spoilers.** The SQL files contain every line of the story. If you want to play it fresh, don't read them.
 
@@ -62,8 +62,7 @@ Developing relationships between the player and the inhabitants of Lordaeron has
 | Hillsbrad Foothills | 23–33 | Playtested and revised |
 | Alterac Mountains | 30–43 | Playtested and revised |
 | Paladin chapters to level 43 | 2–43 | Playtested and revised |
-| Arathi Highlands | 36–44 | Early version, to be rewritten next |
-| The Hinterlands | 43–50 | Early version, not yet playtested |
+| Arathi Highlands | 36–44 | Playtested and revised |
 | Western Plaguelands | 50–60 | Early version, not yet playtested |
 | Eastern Plaguelands | 56–60 | Early version, not yet playtested |
 | Paladin chapters 43–60, dungeons, raids | 43–60 | Early version, not yet playtested |
