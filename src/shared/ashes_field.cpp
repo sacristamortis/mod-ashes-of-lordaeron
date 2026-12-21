@@ -21,6 +21,7 @@
 #include <array>
 #include <cmath>
 #include <map>
+#include <cstring>
 #include <list>
 #include <set>
 #include <mutex>
@@ -45,10 +46,13 @@ struct FieldActor { uint32 entry, anchor; float dist, angle; uint32 needRewarded
     // gesture he repeats while he stands.
     float range; uint32 from, beat;
     // 2.9.6: how far he walks about his place while nobody needs him (0: he stands); he stops and turns to a player who comes near.
-    float pace; };
+    float pace;
+    // 3.3.1: the lowest player level he is there for (0: any), so a zone's people stand ready for someone who skipped the zone before
+    uint32 level; };
 struct Point { float x, y, z, o; };
 constexpr uint32 StepsOut = 1;
-constexpr float SeeFar = 90.0f;   // the client's own sight on the Eastern Kingdoms
+constexpr float SeeFar = 120.0f;  // 3.2: placed before the client's own sight (90-100 yards) reaches them, so nobody appears close up
+constexpr float SeeHigh = 45.0f;   // 3.2: hills: the player above or below them still sees them
 // A permanent world spawn of `entry` that this player no longer sees once the story has moved it.
 // spawn: only this spawn id; delay: milliseconds between the moment the story moves it and its disappearance, or
 // WhenAway: it goes once the player has left its side. begun: from the moment a quest is taken, and ever after.
@@ -76,7 +80,10 @@ struct Routine { uint32 spawn, first, count, every, line, lines, gesture; };
 struct Alert { uint32 quest, kind, sender; char const* subject; char const* body; char const* line; };
 // 3.0: a story figure says one line, where he stands, when a player who has taken the quest comes near.
 struct Remark { uint32 entry, quest; float range; uint32 emote; char const* line; };
-constexpr uint32 AlertLetter = 1, AlertCourier = 2, Courier = 9600501;
+// 3.2: people standing together talk among themselves now and then (entry, or a second entry for the same person)
+struct ChatLine { uint32 entry, entry2, emote; char const* text; };
+struct Chatter { uint32 begun, until, first, count; };
+constexpr uint32 AlertLetter = 1, AlertCourier = 2, AlertOffer = 3 /* 3.2: the courier offers the quest himself, and comes again until it is taken */, Courier = 9600501;
 #include "ashes_field_data.h"
 
 bool Taken(Player* p,uint32 q){auto s=p->GetQuestStatus(q);return s==QUEST_STATUS_INCOMPLETE||s==QUEST_STATUS_COMPLETE;}
@@ -94,6 +101,7 @@ bool Wanted(Player* p,FieldActor const& f)
     if(f.begun && !Begun(p,f.begun))return false;
     if(f.gone && Begun(p,f.gone))return false;
     if(f.open && p->GetQuestStatus(f.open)!=QUEST_STATUS_INCOMPLETE)return false;
+    if(f.level && p->GetLevel()<f.level)return false;
     if(f.shut && p->GetQuestStatus(f.shut)==QUEST_STATUS_INCOMPLETE)return false;
     return true;
 }
@@ -142,6 +150,8 @@ struct PlayerState
     bool talking=false; uint32 page=0;            // a talk in the gossip window holds the scene
     std::array<uint32,std::size(Actors)> leaving{}, beats{};   // seconds on the way out; seconds since the last gesture
     std::array<bool,std::size(Remarks)> remarked{};             // 3.0: said once while the player is near
+    // 3.2: the exchange being spoken, its next line, and the quiet before the next one
+    int32 chat=-1; uint32 chatLine=0, chatWait=25, chatGap=0; std::vector<ObjectGuid> chatWho; std::array<uint32,4> chatLast{{9999,9999,9999,9999}};
     ObjectGuid lastSpeaker;
     // after a quest is handed in
     int32 epi=-1; uint32 epiNext=0, epiRemaining=0; ObjectGuid extra, epiCaster;
@@ -150,6 +160,7 @@ struct PlayerState
     std::array<bool,std::size(Alerts)> open{};      // which alerted quests could be taken at the last look
     bool alertsKnown=false;
     ObjectGuid courier; uint32 courierAlert=0, courierStep=0, courierTime=0; Position courierFrom;
+    uint32 offerWait=0;   // 3.2: ticks before an offering courier comes again
 };
 std::map<ObjectGuid,PlayerState> states;
 std::mutex guard;
@@ -201,12 +212,19 @@ void WalkTo(Creature* c,float x,float y,float z,float o)
     c->SetWalk(true);
     c->GetMotionMaster()->MovePoint(0,x,y,z,FORCED_MOVEMENT_WALK,0.f,o,true,true);
 }
+bool SameTerms(FieldActor const& a,FieldActor const& b)
+{
+    return a.needRewarded==b.needRewarded && a.untilRewarded==b.untilRewarded && a.needTaken==b.needTaken && a.hideWhileTaken==b.hideWhileTaken
+        && a.needRewarded2==b.needRewarded2 && a.needComplete==b.needComplete && a.hideWhileTaken2==b.hideWhileTaken2 && a.phase==b.phase
+        && a.begun==b.begun && a.gone==b.gone && a.open==b.open && a.anchor==b.anchor && a.level==b.level;
+}
 void UpdateActors(Player* p,PlayerState& s)
 {
     std::size_t const n=std::size(Actors);
     std::vector<bool> want(n,false), near(n,false), entrance(n,false);
     std::vector<Creature*> anchors(n,nullptr);
     std::set<uint32> busy;   // entries still standing somewhere: their next place waits until they have gone
+    std::map<uint32,std::size_t> placed;   // 3.2: entries placed in this look, and by which line
     for(std::size_t i=0;i<n;++i)
     {
         FieldActor const& f=Actors[i];
@@ -214,7 +232,7 @@ void UpdateActors(Player* p,PlayerState& s)
         else{
             float const r=f.range>0?f.range:SeeFar;
             float dx=p->GetPositionX()-f.x, dy=p->GetPositionY()-f.y;
-            near[i]=p->GetMapId()==f.map && dx*dx+dy*dy<=r*r && std::abs(p->GetPositionZ()-f.z)<12.0f;
+            near[i]=p->GetMapId()==f.map && dx*dx+dy*dy<=r*r && std::abs(p->GetPositionZ()-f.z)<(f.range>0?12.0f:SeeHigh);
             want[i]=near[i] && Wanted(p,f);
             if(f.enter || f.from)
             {
@@ -249,6 +267,8 @@ void UpdateActors(Player* p,PlayerState& s)
             continue;
         }
         if(busy.count(f.entry))continue;
+        // 3.2: one character goes to one place at a time; a crowd of the same kind, on the same terms, comes all at once
+        if(auto pl=placed.find(f.entry);pl!=placed.end() && !SameTerms(Actors[pl->second],f))continue;
         s.actors[i].Clear();
         bool walkIn=entrance[i] && (f.from || f.enter==StepsOut);
         if(entrance[i] && !walkIn && ++s.coming[i]<5)continue;   // on his way
@@ -273,7 +293,7 @@ void UpdateActors(Player* p,PlayerState& s)
         }
         if(Creature* c=p->SummonCreature(f.entry,pos.GetPositionX(),pos.GetPositionY(),pos.GetPositionZ(),pos.GetOrientation(),TEMPSUMMON_MANUAL_DESPAWN,0,nullptr,true))
         {
-            s.actors[i]=c->GetGUID();busy.insert(f.entry);
+            s.actors[i]=c->GetGUID();placed.emplace(f.entry,i);
             c->SetImmuneToNPC(true);   // a story figure is no part of whatever fight happens around him
             if(f.healthPct && f.healthPct<100)c->SetHealth(std::max<uint32>(1,c->GetMaxHealth()*f.healthPct/100));
             if(f.weapon)c->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID,f.weapon);
@@ -407,7 +427,8 @@ enum SceneEvent : uint32 { EventRumble=1, EventBreak=2, EventFall=3, EventCast=4
     EventPlayerSits=8, EventHostHeals=9 /* the host lays the Light on the first of the cast */, EventDies=10 /* the first of the cast */,
     EventSummon=11 /* the host's hands go up */, EventAppear=12 /* the last of the cast stands beside the host */, EventVanish=13,
     EventTalk=14 /* the gossip window opens on the first page of the scene's talk */, EventWalk=15 /* the host walks to x y z o */,
-    EventHome=16 /* the host walks back to his place */, EventPlayerStands=17, EventHandsDown=18 };
+    EventHome=16 /* the host walks back to his place */, EventPlayerStands=17, EventHandsDown=18,
+    EventHostGoes=19 /* 3.2: the host is gone from sight (out of a door, round a corner) */ };
 enum SceneSpells : uint32 { SpellRumble=33271, SpellTremor=45849, SpellRubble=30632, SpellBurst=46225, SpellKnockdown=13360, SpellHolyLight=635 };
 constexpr uint32 TalkAction=GOSSIP_ACTION_INFO_DEF+500;
 DialoguePage const* Page(uint32 quest,uint32 n)
@@ -481,6 +502,7 @@ void RunEvent(Player* p,PlayerState& s,SceneDef const& d,SceneLine const& l,bool
             }
             break;
         case EventVanish:Remove(p,s.extra);break;
+        case EventHostGoes:if(host)host->SetVisible(false);break;
         case EventTalk:
             if(!after && host)if(DialoguePage const* pg=Page(d.quest,0)){s.talking=true;s.page=0;ShowPage(p,host,*pg,0);}
             break;
@@ -516,7 +538,9 @@ void SayLine(Player* p,PlayerState& s,SceneDef const& d,SceneLine const& l)
         if(!c->isMoving())
         {
             Creature* before=s.lastSpeaker?Find(p,s.lastSpeaker):nullptr;
-            if(before && before!=c && before->IsAlive())c->SetFacingToObject(before);else c->SetFacingToObject(p);
+            // 3.2: he turns to the player only when he speaks to him by name; otherwise to whoever spoke before him
+            if(l.text && std::strstr(l.text,"$n"))c->SetFacingToObject(p);
+            else if(before && before!=c && before->IsAlive())c->SetFacingToObject(before);
         }
         s.lastSpeaker=c->GetGUID();
         if(l.text && *l.text)
@@ -614,10 +638,17 @@ void UpdateCourier(Player* p,PlayerState& s)
             }
             c->StopMoving();c->SetFacingToObject(p);
             Speak(p,c,Named(p,Alerts[s.courierAlert].line));c->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
+            if(Alerts[s.courierAlert].kind==AlertOffer)
+                if(Quest const* q=sObjectMgr->GetQuestTemplate(Alerts[s.courierAlert].quest))p->PlayerTalkClass->SendQuestGiverQuestDetails(q,c->GetGUID(),true);
             s.courierStep=2;s.courierTime=0;
             break;
         case 2:
             if(s.courierTime==5)c->HandleEmoteCommand(EMOTE_ONESHOT_BOW);
+            if(Alerts[s.courierAlert].kind==AlertOffer && s.courierTime<40)   // he waits while the player reads, and goes once it is taken
+            {
+                QuestStatus const st=p->GetQuestStatus(Alerts[s.courierAlert].quest);
+                if(st==QUEST_STATUS_NONE && p->GetDistance(c)<25.0f)break;
+            }
             if(s.courierTime<7)break;
             c->SetWalk(false);
             c->GetMotionMaster()->MovePoint(0,s.courierFrom.GetPositionX(),s.courierFrom.GetPositionY(),s.courierFrom.GetPositionZ(),FORCED_MOVEMENT_RUN,0.f,0.f,true,true);
@@ -645,6 +676,48 @@ void WatchRemarks(Player* p,PlayerState& s)
         c->HandleEmoteCommand(r.emote?r.emote:uint32(EMOTE_ONESHOT_TALK));   // he says it where he stands; he does not turn
     }
 }
+Creature* ChatSpeaker(Player* p,ChatLine const& l)
+{
+    Creature* c=p->FindNearestCreature(l.entry,32.0f,true);
+    if(!c && l.entry2)c=p->FindNearestCreature(l.entry2,32.0f,true);
+    return c && c->IsVisible() && !c->IsInCombat() && !c->isMoving()?c:nullptr;
+}
+void WatchChatter(Player* p,PlayerState& s)
+{
+    if(!Chatters[0].count)return;
+    if(s.chat>=0)
+    {
+        if(s.chatGap){--s.chatGap;return;}
+        Chatter const& g=Chatters[s.chat];
+        if(s.chatLine>=g.count || !p->IsAlive()){s.chat=-1;s.chatWait=urand(50,110);return;}
+        ChatLine const& l=ChatLines[g.first+s.chatLine];
+        Creature* c=ChatSpeaker(p,l);
+        if(!c){s.chat=-1;s.chatWait=urand(50,110);return;}
+        if(s.chatLine>0)if(Creature* before=Find(p,s.chatWho.back()))if(before!=c){c->SetFacingToObject(before);before->SetFacingToObject(c);}
+        Speak(p,c,l.text);c->HandleEmoteCommand(l.emote?l.emote:uint32(EMOTE_ONESHOT_TALK));
+        s.chatWho.push_back(c->GetGUID());++s.chatLine;
+        s.chatGap=2+uint32(std::strlen(l.text)/40);   // time to read it
+        return;
+    }
+    if(s.chatWait){--s.chatWait;return;}
+    s.chatWait=8;   // look again soon if nobody is about
+    if(p->IsInCombat() || !p->IsAlive() || s.scene>=0 || s.epi>=0 || s.talking)return;
+    std::vector<uint32> can;
+    for(uint32 i=0;i<std::size(Chatters);++i)
+    {
+        Chatter const& g=Chatters[i];
+        if(!g.count || std::find(s.chatLast.begin(),s.chatLast.end(),i)!=s.chatLast.end())continue;
+        if(g.begun){QuestStatus const q=p->GetQuestStatus(g.begun);if(q==QUEST_STATUS_NONE && !p->GetQuestRewardStatus(g.begun))continue;}
+        if(g.until && p->GetQuestRewardStatus(g.until))continue;
+        bool all=true;
+        for(uint32 k=0;k<g.count && all;++k)all=ChatSpeaker(p,ChatLines[g.first+k])!=nullptr;
+        if(all)can.push_back(i);
+    }
+    if(can.empty())return;
+    uint32 const pick=can[urand(0,uint32(can.size())-1)];
+    std::rotate(s.chatLast.rbegin(),s.chatLast.rbegin()+1,s.chatLast.rend());s.chatLast[0]=pick;
+    s.chat=int32(pick);s.chatLine=0;s.chatGap=0;s.chatWho.clear();
+}
 void WatchAlerts(Player* p,PlayerState& s)
 {
     for(std::size_t i=0;i<std::size(Alerts);++i)
@@ -653,6 +726,14 @@ void WatchAlerts(Player* p,PlayerState& s)
         if(!a.quest)continue;
         Quest const* q=sObjectMgr->GetQuestTemplate(a.quest);
         bool const now=q && p->CanTakeQuest(q,false);
+        if(a.kind==AlertOffer)
+        {
+            // 3.2: no letter: he comes to the player wherever he is, and again later if the quest was left
+            if(s.offerWait){--s.offerWait;continue;}
+            if(!now || s.courierStep || !CourierCan(p) || p->FindNearestCreature(a.sender,30.0f,true))continue;
+            if(SendCourier(p,s,uint32(i)))s.offerWait=180;
+            continue;
+        }
         if(!s.alertsKnown || !now || s.open[i]){s.open[i]=now;continue;}
         s.open[i]=true;
         if(p->FindNearestCreature(a.sender,30.0f,true))continue;   // he is standing right there
@@ -683,7 +764,7 @@ public:
         if(s.poll>diff){s.poll-=diff;return;}
         s.poll=1000;
         if(!p->IsAlive()){ClearAll(p,s);return;}
-        UpdateHides(p,s);UpdateActors(p,s);UpdateExplore(p);WatchAlerts(p,s);WatchRemarks(p,s);UpdateCourier(p,s);
+        UpdateHides(p,s);UpdateActors(p,s);UpdateExplore(p);WatchAlerts(p,s);WatchRemarks(p,s);WatchChatter(p,s);UpdateCourier(p,s);
     }
     void OnPlayerBeforeLogout(Player* p) override
     {

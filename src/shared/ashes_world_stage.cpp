@@ -42,9 +42,10 @@ enum Wide : uint32
     WatchStands  = 1u << 15,   // the archmage on his walk and the guards nearest to the last anchor
     CityStands   = 1u << 19,   // Dalaran under its dome, its people outside it
     CityGone     = 1u << 20,
-    CampStands   = 1u << 21    // the camp above the ruins
+    CampStands   = 1u << 21,   // the camp above the ruins
+    StrahnbradBurned = 1u << 10   // 3.1: Strahnbrad after 98162. No spawn on map 0 uses bit 10 (bit 28 is the hidden phase of silverpine.py: never use it)
 };
-constexpr uint32 WideBits = AnchorsStand | KeganHeld | BoatWaits | WatchStands | CityStands | CityGone | CampStands;
+constexpr uint32 WideBits = AnchorsStand | KeganHeld | BoatWaits | WatchStands | CityStands | CityGone | CampStands | StrahnbradBurned;
 constexpr uint32 StageBits = BoxBits | WideBits;
 
 // Hillsbrad Foothills. The box holds the town, the mine, Tarren Mill, Durnholde and Dun Garok.
@@ -52,6 +53,13 @@ constexpr float BoxX1 = -1600.0f, BoxX2 = 130.0f, BoxY1 = -1500.0f, BoxY2 = 520.
 // Alterac Mountains, from where the other box ends.
 constexpr float AltX1 = 130.0f, AltX2 = 1400.0f, AltY1 = -1600.0f, AltY2 = 600.0f;
 constexpr uint32 MineQuest = 97144;
+// 3.1: the Arathi Highlands, the third box. Stromgarde in its stages: the people of the city alive (1), the Syndicate in
+// its quarter (2), ogres and humans at war in the streets (3), the quarter taken (4), the green rain (5), and Blizzard's
+// own Or'Kalar for whoever has not joined the Defilers (6).
+constexpr float AraX1 = -2500.0f, AraX2 = -400.0f, AraY1 = -3950.0f, AraY2 = -1500.0f;
+constexpr uint32 QDraft2 = 98147, QLastOgre = 98163;   // 3.4: the camp's objects
+constexpr uint32 QDraft = 98137, QVoice = 98150, QBarracks = 98155, QGreenRain = 98161, QOldSins = 98162, CrPlague = 9601553;
+constexpr float StromX = -1680.0f, StromY = -1780.0f, StromIn = 330.0f, StromOut = 400.0f;
 // The burning sky stands over the town and the mine from the orchards until the war is over.
 constexpr float SkyX = -560.0f, SkyY = 60.0f, SkyIn = 430.0f, SkyOut = 510.0f;
 // The Death Knight starting area's light (1778) laid over the player's own sky. Light 2556 is a record of the
@@ -111,6 +119,22 @@ bool InBox(Player* p, float x1, float x2, float y1, float y2)
 }
 bool InHillsbrad(Player* p) { return InBox(p, BoxX1, BoxX2, BoxY1, BoxY2); }
 bool InAlterac(Player* p) { return InBox(p, AltX1, AltX2, AltY1, AltY2); }
+bool InArathi(Player* p) { return InBox(p, AraX1, AraX2, AraY1, AraY2); }
+bool Plagued(Player* p) { return Done(p, QGreenRain) || (Held(p, QGreenRain) && p->GetReqKillOrCastCurrentCount(QGreenRain, int32(CrPlague)) >= 3); }
+uint32 ArathiStages(Player* p)
+{
+    bool const plague = Plagued(p), taken = Done(p, QBarracks);
+    uint32 want = 0;
+    if (!plague) want |= Bit[1];
+    if (!taken) want |= Bit[2];
+    if (Done(p, QVoice) && !plague) want |= Bit[3];
+    if (taken) want |= Bit[4];
+    if (plague) want |= Bit[5];
+    if (!Begun(p, QDraft)) want |= Bit[6];
+    if (!plague && !Done(p, QVoice)) want |= Bit[7];   // 3.2: Stromgarde before the ogres are turned on it
+    if (Begun(p, QDraft2) && !Done(p, QLastOgre)) want |= Bit[9];   // 3.4: the director's camp outside the walls, from 98147 until 98163
+    return want;
+}
 // Inside the galleries, short of either mouth: the lower at (-860, 225), the upper at (-868, 182).
 bool InMine(Player* p)
 {
@@ -141,9 +165,12 @@ uint8 HillsbradStage(Player* p, ClientStage* c)
 // Several places in Alterac change on their own, so a player there carries several bits at once.
 uint32 AlteracStages(Player* p, uint32 have)
 {
-    bool const free = Done(p, 97661) && Done(p, 508);
-    uint32 want = free ? Bit[2] : Bit[1];
-    want |= Done(p, 97667) ? Bit[4] : Bit[3];
+    // 3.4: someone who skipped Alterac finds Strahnbrad as Old Sins (98162) expects it
+    bool const free = (Done(p, 97661) && Done(p, 508)) || Held(p, QOldSins);
+    uint32 want = Done(p, QOldSins) ? 0 : free ? Bit[2] : Bit[1];   // 3.1: after 98162 neither, the wide bit instead
+    // 3.4: the chains are apart, so the trio's first quest (97625, Crushridge Ogres) can come after the ruins are cleared:
+    // whoever holds it still finds the ogres
+    want |= (Done(p, 97667) && !Held(p, 97625)) ? Bit[4] : Bit[3];
     if (Begun(p, 97625) && !Begun(p, 97662))
         want |= Bit[6];
     else if (!free)
@@ -175,6 +202,8 @@ uint32 WideStages(Player* p, uint32 have)
     }
     if (Begun(p, 97641))
         want |= CampStands;
+    if (Done(p, QOldSins))
+        want |= StrahnbradBurned;
     if (Begun(p, 97647) && (!Done(p, 97654) || ((have & BoatWaits) && Within(p, 664.8f, 111.0f, 60.0f))))
         want |= BoatWaits;
     return want;
@@ -226,6 +255,8 @@ void UpdatePhase(Player* p, ClientStage* c)
         want = Bit[HillsbradStage(p, c)];
     else if (InAlterac(p))
         want = AlteracStages(p, have);
+    else if (InArathi(p))
+        want = ArathiStages(p);
     if (p->GetMapId() == 0)
         want |= WideStages(p, have);
     uint32 const next = (have & ~StageBits) | want;
@@ -248,6 +279,8 @@ void UpdateSky(Player* p, ClientStage* c, uint32 passed)
     {
         uint8 const stage = HillsbradStage(p, c);
         want = stage >= 3 && stage <= 8 && Within(p, SkyX, SkyY, c->sky ? SkyOut : SkyIn);
+        // 3.1: the burning sky over Stromgarde from the day the ogres are turned on the city
+        want = want || (Done(p, QVoice) && Within(p, StromX, StromY, c->sky ? StromOut : StromIn));
     }
     if (want == c->sky)
         return;

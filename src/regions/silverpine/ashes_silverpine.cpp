@@ -63,7 +63,7 @@ constexpr std::array<uint32,4> HunterDonors{{6062,6083,6082,6081}};
 constexpr std::array<uint32,5> HunterSpells{{1515,883,2641,6991,982}};
 bool Common(Player* p)
 {
-    return p->IsInWorld() && p->IsAlive() && p->getRace(true)==RACE_UNDEAD_PLAYER && p->GetMapId()==0 && p->GetZoneId()==130;
+    return p->IsInWorld() && p->IsAlive() && p->GetMapId()==0 && p->GetZoneId()==130;   // 3.3.1: every Horde race, not only Forsaken
 }
 bool Solo(Player* p) { return Common(p) && !p->GetGroup(); }
 bool Active(Player* p,uint32 quest,uint32 prerequisite,uint32 level,uint32 credit)
@@ -86,7 +86,7 @@ template<class T> void ClearActor(Player* p,T& m)
 
 bool BaseReady(Player* p)
 {
-    return p->IsInWorld() && p->IsAlive() && p->getRace(true)==RACE_UNDEAD_PLAYER &&
+    return p->IsInWorld() && p->IsAlive() &&   // 3.3.1: every Horde race (96610, 96654)
         p->GetMapId()==0 && p->GetZoneId()==130 && !p->IsInCombat() &&
         (!p->GetGroup() || !p->GetGroup()->isRaidGroup());
 }
@@ -268,8 +268,8 @@ void Cleanup(Player* p)
 }
 void Tick(Player* p,uint32 diff)
 {
-    // Fast reject other races. State ownership and cleanup are still checked on every eligible tick.
-    if(p->getRace(true)!=RACE_UNDEAD_PLAYER)return;
+    // 3.3.1: every Horde race takes part (96610, 96654); the quests themselves decide who is eligible.
+    if(p->GetTeamId(true)!=TEAM_HORDE)return;
     std::lock_guard<std::mutex> l(stateLock);
     auto key=p->GetGUID();
     // 2.7.1: watching and escorting creatures are replaced by scouting places (shared field engine).
