@@ -60,6 +60,12 @@ constexpr float AraX1 = -2500.0f, AraX2 = -400.0f, AraY1 = -3950.0f, AraY2 = -15
 constexpr uint32 QDraft2 = 98147, QLastOgre = 98163;   // 3.4: the camp's objects
 constexpr uint32 QDraft = 98137, QVoice = 98150, QBarracks = 98155, QGreenRain = 98161, QOldSins = 98162, CrPlague = 9601553;
 constexpr float StromX = -1680.0f, StromY = -1780.0f, StromIn = 330.0f, StromOut = 400.0f;
+// 4.1: the Western Plaguelands, the fourth box. The bits: the Scarlet camp between the farms (1), their posts south of
+// Hearthglen (2), the Scourge of Andorhal (3), our road post before the town (4), the Champions on Sorrow Hill (5), their
+// plate in the ashes (6), our dead who walk in Andorhal (7), the grain at the silos (8), the banner in the north gate (9).
+constexpr uint32 QCamp = 99142, QPosts = 99145, QNames = 99147, QAraj = 105, QGrain = 99149, QHour = 99150;
+constexpr uint32 QKnights = 101053, QGateHill = 101057, QBallador = 101066, QPlate = 101067, QRoll = 101068;
+constexpr float NorthGateX = 1541.0f, NorthGateY = -1437.8f;
 // The burning sky stands over the town and the mine from the orchards until the war is over.
 constexpr float SkyX = -560.0f, SkyY = 60.0f, SkyIn = 430.0f, SkyOut = 510.0f;
 // The Death Knight starting area's light (1778) laid over the player's own sky. Light 2556 is a record of the
@@ -133,6 +139,30 @@ uint32 ArathiStages(Player* p)
     if (!Begun(p, QDraft)) want |= Bit[6];
     if (!plague && !Done(p, QVoice)) want |= Bit[7];   // 3.2: Stromgarde before the ogres are turned on it
     if (Begun(p, QDraft2) && !Done(p, QLastOgre)) want |= Bit[9];   // 3.4: the director's camp outside the walls, from 98147 until 98163
+    return want;
+}
+bool InWest(Player* p)
+{
+    float const x = p->GetPositionX(), y = p->GetPositionY();
+    return p->GetMapId() == 0 && ((x > 1180.0f && y < -1050.0f) || (x > 800.0f && y < -1620.0f)) && x < 3000.0f && y > -2700.0f;
+}
+uint32 WestStages(Player* p, uint32 have)
+{
+    // Kirsta Deepshadow (6004, 6023, 6025) needs the Crusade's soldiers where Blizzard put them.
+    bool const kirsta = Held(p, 6004) || Held(p, 6023);
+    uint32 want = 0;
+    if (!Done(p, QCamp) || kirsta || Held(p, 6025)) want |= Bit[1];
+    if (!Done(p, QPosts) || kirsta || Held(p, QGateHill)) want |= Bit[2];
+    // Araj dead, the town is ours for an hour. The Scourge comes back behind the player, not in front of him.
+    bool const ours = Done(p, QAraj) && !Done(p, QHour)
+        && !(Ready(p, QHour) && ((have & Bit[3]) || !Within(p, NorthGateX, NorthGateY, 170.0f)));
+    if (!ours) want |= Bit[3];
+    if (Done(p, QNames) && !Done(p, QHour)) want |= Bit[4];
+    if (Begun(p, QKnights) && !Done(p, QBallador)) want |= Bit[5];
+    if (Held(p, QPlate)) want |= Bit[6];
+    if (Done(p, QHour)) want |= Bit[7];
+    if (Held(p, QGrain)) want |= Bit[8];
+    if (Done(p, QHour) && !Done(p, QRoll)) want |= Bit[9];
     return want;
 }
 // Inside the galleries, short of either mouth: the lower at (-860, 225), the upper at (-868, 182).
@@ -251,7 +281,9 @@ void UpdatePhase(Player* p, ClientStage* c)
         return;
     uint32 const have = p->GetPhaseMask();
     uint32 want = 0;
-    if (InHillsbrad(p))
+    if (InWest(p))   // before Alterac: Andorhal lies in a corner of that box
+        want = WestStages(p, have);
+    else if (InHillsbrad(p))
         want = Bit[HillsbradStage(p, c)];
     else if (InAlterac(p))
         want = AlteracStages(p, have);

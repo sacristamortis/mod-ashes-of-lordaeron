@@ -1,5 +1,6 @@
 // Ashes of Lordaeron 2.9.1: quest-driven personal actors, exploration credit and gossip-started scenes.
 // Data is generated from the campaign content source into ashes_field_data.h.
+#include "ashes_helper.h"
 #include "ScriptMgr.h"
 #include "Player.h"
 #include "Creature.h"
@@ -18,6 +19,7 @@
 #include "DatabaseEnv.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <array>
 #include <cmath>
 #include <map>
@@ -27,6 +29,13 @@
 #include <mutex>
 #include <string>
 #include <vector>
+namespace Ashes::Arrival      // regions/eastern_plaguelands/ashes_arrival.cpp
+{
+bool Begin(Player* p);
+void WalkOut(Creature* leonid, Creature* maxwell);
+void WalkHome(Creature* leonid, Creature* maxwell);
+void Watch(Creature* leonid, Creature* maxwell, bool coming);
+}
 namespace
 {
 using namespace Ashes::PersonalActors;
@@ -147,7 +156,10 @@ struct PlayerState
     int32 scene=-1; uint32 next=0, remaining=0;
     ObjectGuid caster;   // holds a spell while he speaks
     bool shaken=false;   // the ground has gone from under this scene: nobody needs to stand where he stood
+    uint32 waited=0, alone=0;                     // 5.0.1: time spent waiting for somebody to arrive; seconds beside the host of a scene that begins by itself
     bool talking=false; uint32 page=0;            // a talk in the gossip window holds the scene
+    bool wide=false;                              // 5.0.2: this scene fills a whole yard: nobody is lost from sight in it
+    bool gaze=false;                              // 5.0.2: they are looking at the sky and do not turn to each other
     std::array<uint32,std::size(Actors)> leaving{}, beats{};   // seconds on the way out; seconds since the last gesture
     std::array<bool,std::size(Remarks)> remarked{};             // 3.0: said once while the player is near
     // 3.2: the exchange being spoken, its next line, and the quiet before the next one
@@ -157,8 +169,7 @@ struct PlayerState
     int32 epi=-1; uint32 epiNext=0, epiRemaining=0; ObjectGuid extra, epiCaster;
     std::array<bool,std::size(Epilogues)> handed{};
     bool known=false;                              // what was already handed in has been looked at once
-    std::array<bool,std::size(Alerts)> open{};      // which alerted quests could be taken at the last look
-    bool alertsKnown=false;
+    uint32 alertWait=15, alertTries=0;              // seconds before the next message; how often the courier could not come
     ObjectGuid courier; uint32 courierAlert=0, courierStep=0, courierTime=0; Position courierFrom;
     uint32 offerWait=0;   // 3.2: ticks before an offering courier comes again
 };
@@ -171,12 +182,54 @@ Creature* ActorFor(Player* p,PlayerState& s,uint32 entry)
     for(std::size_t i=0;i<std::size(Actors);++i)
         if(Actors[i].entry==entry)if(Creature* c=Find(p,s.actors[i]))return c;
     // A permanent world NPC may also take part in a scene.
-    if(Creature* c=p->FindNearestCreature(entry,40.0f,true))
+    if(Creature* c=p->FindNearestCreature(entry,s.wide?120.0f:40.0f,true))
         if(!c->ToTempSummon())return c;
     return nullptr;
 }
 void EndCast(Player* p,PlayerState& s){if(Creature* c=Find(p,s.caster))c->SetUInt32Value(UNIT_NPC_EMOTESTATE,0);s.caster.Clear();}
-void StopScene(Player* p,PlayerState& s){s.scene=-1;s.talking=false;s.lastSpeaker.Clear();EndCast(p,s);if(s.epi<0)Remove(p,s.extra);if(s.shaken){s.shaken=false;Ashes::Stage::Settle(p);}Ashes::Stage::Drop(p);}
+void WalkTo(Creature* c,float x,float y,float z,float o)
+{
+    c->SetWalk(true);
+    c->GetMotionMaster()->MovePoint(0,x,y,z,FORCED_MOVEMENT_WALK,0.f,o,true,true);
+}
+void WalkWay(Creature* c,char const* text)
+{
+    std::vector<Position> way;
+    for(char const* t=text;t && *t;)
+    {
+        float x,y,z,o;
+        if(std::sscanf(t,"%f %f %f %f",&x,&y,&z,&o)!=4)break;
+        way.emplace_back(x,y,z,o);
+        t=std::strchr(t,';');if(t)++t;
+    }
+    Ashes::Route::Go(c,way,false);
+}
+// 5.0.1: Blizzard's own people who have walked somewhere in a scene go home when it is over, however it ended.
+void SendHome(Player* p,PlayerState& s,SceneDef const& d)
+{
+    auto home=[](Creature* c)
+    {
+        if(!c || c->IsSummon() || !c->GetSpawnId() || !c->IsAlive() || c->IsInCombat())return;
+        CreatureData const* at=c->GetCreatureData();
+        if(!at || at->movementType || c->GetDistance2d(at->posX,at->posY)<1.5f || c->GetDistance2d(at->posX,at->posY)>120.0f)return;
+        WalkTo(c,at->posX,at->posY,at->posZ,at->orientation);
+    };
+    bool walks=false;
+    for(SceneLine const& l:d.lines)
+    {
+        if(l.speaker==-2 && l.emote==28){Ashes::Arrival::WalkHome(ActorFor(p,s,d.host),d.cast.empty()?nullptr:ActorFor(p,s,d.cast[0]));return;}
+        if(l.speaker==-2 && l.emote==31 && s.next<d.lines.size())
+        {
+            // 5.0.3: broken off on the way: everybody begins again from his first place
+            for(auto& g:s.actors)if(Creature* c=Find(p,g))if(c->GetEntry()==d.host || std::find(d.cast.begin(),d.cast.end(),c->GetEntry())!=d.cast.end())Remove(p,g);
+            return;
+        }
+        if(l.speaker==-2 && (l.emote==26 || l.emote==27))walks=true;
+    }
+    if(!walks)return;
+    home(ActorFor(p,s,d.host));for(uint32 e:d.cast)home(ActorFor(p,s,e));
+}
+void StopScene(Player* p,PlayerState& s){if(s.scene>=0)SendHome(p,s,Scenes[s.scene]);s.scene=-1;s.waited=s.alone=0;s.talking=s.gaze=s.wide=false;s.lastSpeaker.Clear();EndCast(p,s);if(s.epi<0)Remove(p,s.extra);if(s.shaken){s.shaken=false;Ashes::Stage::Settle(p);}Ashes::Stage::Drop(p);}
 void StopEpilogue(Player* p,PlayerState& s)
 {
     s.epi=-1;Remove(p,s.extra);s.lastSpeaker.Clear();
@@ -207,11 +260,6 @@ bool Place(Player* p,Creature* anchor,FieldActor const& f,Position& out)
     return false;
 }
 float Ground(Player* p,float x,float y,float z){float g=p->GetMap()->GetHeight(p->GetPhaseMask(),x,y,z+2.0f,true,5.0f);return std::isfinite(g) && std::abs(g-z)<1.5f?g:z;}
-void WalkTo(Creature* c,float x,float y,float z,float o)
-{
-    c->SetWalk(true);
-    c->GetMotionMaster()->MovePoint(0,x,y,z,FORCED_MOVEMENT_WALK,0.f,o,true,true);
-}
 bool SameTerms(FieldActor const& a,FieldActor const& b)
 {
     return a.needRewarded==b.needRewarded && a.untilRewarded==b.untilRewarded && a.needTaken==b.needTaken && a.hideWhileTaken==b.hideWhileTaken
@@ -391,8 +439,15 @@ Creature* Speaker(Player* p,PlayerState& s,SceneDef const& d,int32 who)
 bool Called(SceneDef const& d,uint32 e)
 {
     if(d.cast.empty() || e!=d.cast.back())return false;
-    for(SceneLine const& l:d.lines)if(l.speaker==-2 && l.emote==12)return true;
+    for(SceneLine const& l:d.lines)if(l.speaker==-2 && (l.emote==12 || l.emote==20 || l.emote==23))return true;
     return false;
+}
+// 4.1.1: a permanent inhabitant of the world who has a part (High Priest Thel'danis): he may be dead or away, and the scene
+// goes on without his lines.
+bool Guest(uint32 e)
+{
+    for(FieldActor const& f:Actors)if(f.entry==e)return false;
+    return true;
 }
 bool SceneReady(Player* p,PlayerState& s,SceneDef const& d)
 {
@@ -404,14 +459,14 @@ bool SceneReady(Player* p,PlayerState& s,SceneDef const& d)
     {
         // People walk about while it runs: the player only has to stay with them.
         Creature* host=ActorFor(p,s,d.host);
-        if(!host || p->GetDistance(host)>40.0f)return false;
-        for(uint32 e:d.cast)if(!Called(d,e) && !ActorFor(p,s,e))return false;
+        if(!host || p->GetDistance(host)>(s.wide?120.0f:40.0f))return false;
+        for(uint32 e:d.cast)if(!Called(d,e) && !Guest(e) && !ActorFor(p,s,e))return false;
         return true;
     }
     if(d.after && !p->GetReqKillOrCastCurrentCount(d.quest,d.after))return false;
     Creature* host=ActorFor(p,s,d.host);
-    if(!host || p->GetDistance(host)>12.0f || !p->IsWithinLOSInMap(host))return false;
-    for(uint32 e:d.cast)if(!Called(d,e) && !ActorFor(p,s,e))return false;
+    if(!host || p->GetDistance(host)>12.0f || (p->GetDistance(host)>6.0f && !p->IsWithinLOSInMap(host)))return false;      // 4.1.1: at arm's length no statue or step is in the way
+    for(uint32 e:d.cast)if(!Called(d,e) && !Guest(e) && !ActorFor(p,s,e))return false;
     return true;
 }
 // A line is spoken aloud. A speaker across the camp is beyond what the server carries, so the player is sent his words.
@@ -428,7 +483,17 @@ enum SceneEvent : uint32 { EventRumble=1, EventBreak=2, EventFall=3, EventCast=4
     EventSummon=11 /* the host's hands go up */, EventAppear=12 /* the last of the cast stands beside the host */, EventVanish=13,
     EventTalk=14 /* the gossip window opens on the first page of the scene's talk */, EventWalk=15 /* the host walks to x y z o */,
     EventHome=16 /* the host walks back to his place */, EventPlayerStands=17, EventHandsDown=18,
-    EventHostGoes=19 /* 3.2: the host is gone from sight (out of a door, round a corner) */ };
+    EventHostGoes=19 /* 3.2: the host is gone from sight (out of a door, round a corner) */,
+    EventComesIn=20 /* 4.1: the last of the cast walks in from one place to another (x y z o, twice) */, EventGoesOut=21 /* and out again */,
+    EventPlayerKneels=22 /* 4.1.1: the player kneels until he is told to stand, or walks */,
+    EventGetsUp=23 /* 5.0: the first of the cast, who has fallen, gets up as the last of them */, EventBells=24 /* the arrival over Light's Hope */,
+    EventTaken=25 /* the host's spell closes on the first of the cast */,
+    EventCastWalks=26 /* 5.0.1: the first of the cast walks to x y z o */, EventArrive=27 /* what follows waits until host and cast stand still */,
+    // 5.0.2, all three for the arrival over Light's Hope (regions/eastern_plaguelands/ashes_arrival.cpp has the ways)
+    EventYard=28 /* host and first of the cast walk out of the chapel into the yard */, EventReady=29 /* both look to the mountains, the first of the cast with his weapon up */,
+    EventFollow=30 /* and after it, to Plaguewood */,
+    // 5.0.3: ways of several points (x y z o; x y z o; ...), and where they end he stays
+    EventHostWay=31, EventLastWay=32 /* the last of the cast */ };
 enum SceneSpells : uint32 { SpellRumble=33271, SpellTremor=45849, SpellRubble=30632, SpellBurst=46225, SpellKnockdown=13360, SpellHolyLight=635 };
 constexpr uint32 TalkAction=GOSSIP_ACTION_INFO_DEF+500;
 DialoguePage const* Page(uint32 quest,uint32 n)
@@ -478,6 +543,7 @@ void RunEvent(Player* p,PlayerState& s,SceneDef const& d,SceneLine const& l,bool
             p->CastSpell(p,SpellHolyLight,true);
             break;
         case EventPlayerSits:if(p->IsMounted())p->Dismount();p->SetStandState(UNIT_STAND_STATE_SIT);break;
+        case EventPlayerKneels:if(p->IsMounted())p->Dismount();p->SetStandState(UNIT_STAND_STATE_KNEEL);break;
         case EventPlayerStands:p->SetStandState(UNIT_STAND_STATE_STAND);break;
         case EventHostHeals:
             if(host && first){host->SetFacingToObject(first);host->HandleEmoteCommand(EMOTE_ONESHOT_SPELL_CAST);host->CastSpell(first,SpellHolyLight,true);}
@@ -502,7 +568,45 @@ void RunEvent(Player* p,PlayerState& s,SceneDef const& d,SceneLine const& l,bool
             }
             break;
         case EventVanish:Remove(p,s.extra);break;
+        case EventComesIn:
+            if(!d.cast.empty() && l.text && !Find(p,s.extra))
+            {
+                float a[8];
+                if(std::sscanf(l.text,"%f %f %f %f %f %f %f %f",&a[0],&a[1],&a[2],&a[3],&a[4],&a[5],&a[6],&a[7])!=8)break;
+                if(Creature* c=p->SummonCreature(d.cast.back(),a[0],a[1],a[2],a[3],TEMPSUMMON_MANUAL_DESPAWN,0,nullptr,true))
+                    {c->SetImmuneToNPC(true);s.extra=c->GetGUID();WalkTo(c,a[4],a[5],a[6],a[7]);}
+            }
+            break;
+        case EventGoesOut:
+            if(Creature* c=Find(p,s.extra))if(l.text)
+            {
+                float x,y,z,o;
+                if(std::sscanf(l.text,"%f %f %f %f",&x,&y,&z,&o)==4)WalkTo(c,x,y,z,o);
+            }
+            break;
         case EventHostGoes:if(host)host->SetVisible(false);break;
+        case EventGetsUp:
+            if(!d.cast.empty() && !Find(p,s.extra))
+            {
+                Creature* old=nullptr;
+                for(auto const& g:s.actors)if(Creature* c=Find(p,g))if(c->GetEntry()==d.cast.front()){old=c;break;}
+                if(!old)break;
+                float const x=old->GetPositionX(), y=old->GetPositionY(), z=old->GetPositionZ(), o=old->GetOrientation();
+                old->SetVisible(false);
+                if(Creature* c=p->SummonCreature(d.cast.back(),x,y,z,o,TEMPSUMMON_MANUAL_DESPAWN,0,nullptr,true))
+                    {c->SetImmuneToNPC(true);s.extra=c->GetGUID();if(!old->IsAlive())c->HandleEmoteCommand(449);c->CastSpell(c,SpellHolyLight,true);c->CastSpell(c,SpellBurst,true);}
+            }
+            break;
+        case EventBells:Ashes::Arrival::Begin(p);break;
+        case EventCastWalks:
+            if(first && l.text){float x,y,z,o;if(std::sscanf(l.text,"%f %f %f %f",&x,&y,&z,&o)==4)WalkTo(first,x,y,Ground(p,x,y,z),o);}
+            break;
+        case EventYard:s.wide=true;Ashes::Arrival::WalkOut(host,first);break;
+        case EventReady:s.gaze=true;Ashes::Arrival::Watch(host,first,true);break;
+        case EventFollow:s.gaze=true;Ashes::Arrival::Watch(host,first,false);break;
+        case EventHostWay:if(host){host->SetUInt32Value(UNIT_NPC_EMOTESTATE,0);WalkWay(host,l.text);}break;
+        case EventLastWay:if(Creature* c=Find(p,s.extra))WalkWay(c,l.text);break;
+        case EventTaken:if(first)first->CastSpell(first,SpellBurst,true);break;
         case EventTalk:
             if(!after && host)if(DialoguePage const* pg=Page(d.quest,0)){s.talking=true;s.page=0;ShowPage(p,host,*pg,0);}
             break;
@@ -527,15 +631,35 @@ void RunEvent(Player* p,PlayerState& s,SceneDef const& d,SceneLine const& l,bool
         default:break;
     }
 }
+// 5.0.3: whoever has a place for "objectives done" at the spot where the scene has left him stays there as he is.
+void Settle(Player* p,PlayerState& s,SceneDef const& d)
+{
+    auto stay=[&](Creature* c)
+    {
+        if(!c || !c->IsAlive())return;
+        for(std::size_t j=0;j<std::size(Actors);++j)
+        {
+            FieldActor const& f=Actors[j];
+            if(f.entry!=c->GetEntry() || f.needComplete!=d.quest || !Wanted(p,f) || Find(p,s.actors[j]) || c->GetDistance2d(f.x,f.y)>3.0f)continue;
+            for(auto& g:s.actors)if(g==c->GetGUID())g.Clear();
+            if(s.extra==c->GetGUID())s.extra.Clear();
+            s.actors[j]=c->GetGUID();s.leaving[j]=0;
+            c->SetFacingTo(f.o);
+            return;
+        }
+    };
+    stay(ActorFor(p,s,d.host));if(s.extra)stay(Find(p,s.extra));
+}
+constexpr uint32 Shouted=1000;      // 5.0.2: added to the gesture of a line that is shouted
 void SayLine(Player* p,PlayerState& s,SceneDef const& d,SceneLine const& l)
 {
     if(l.speaker<0){if(l.emote)p->HandleEmoteCommand(l.emote);return;}
     if(Creature* c=Speaker(p,s,d,l.speaker))
     {
         // The others turn to whoever speaks; he turns to the one who spoke before him, or to the player.
-        for(int32 w=0;w<=int32(d.cast.size());++w)
+        if(!s.gaze)for(int32 w=0;w<=int32(d.cast.size());++w)
             if(Creature* o=Speaker(p,s,d,w))if(o!=c && o->IsAlive() && !o->isMoving())o->SetFacingToObject(c);
-        if(!c->isMoving())
+        if(!s.gaze && !c->isMoving())
         {
             Creature* before=s.lastSpeaker?Find(p,s.lastSpeaker):nullptr;
             // 3.2: he turns to the player only when he speaks to him by name; otherwise to whoever spoke before him
@@ -547,9 +671,9 @@ void SayLine(Player* p,PlayerState& s,SceneDef const& d,SceneLine const& l)
         {
             std::string t=l.text;
             for(std::size_t n=t.find("$n");n!=std::string::npos;n=t.find("$n",n+p->GetName().size()))t.replace(n,2,p->GetName());
-            Speak(p,c,t);
+            if(l.emote>=Shouted)c->Yell(t,LANG_UNIVERSAL);else Speak(p,c,t);
         }
-        if(l.emote)c->HandleEmoteCommand(l.emote);
+        if(l.emote%Shouted)c->HandleEmoteCommand(l.emote%Shouted);
     }
 }
 void UpdateScene(Player* p,PlayerState& s,uint32 diff)
@@ -559,11 +683,33 @@ void UpdateScene(Player* p,PlayerState& s,uint32 diff)
     if(!SceneReady(p,s,d)){StopScene(p,s);return;}
     if(s.talking)return;
     if(s.remaining>diff){s.remaining-=diff;return;}
-    if(s.next>=d.lines.size()){s.shaken=false;EndCast(p,s);p->KilledMonsterCredit(d.credit);s.scene=-1;return;}
+    if(s.next>=d.lines.size()){s.shaken=false;EndCast(p,s);p->KilledMonsterCredit(d.credit);SendHome(p,s,d);Settle(p,s,d);s.scene=-1;s.gaze=s.wide=false;return;}
+    if(d.lines[s.next].speaker==-2 && d.lines[s.next].emote==EventArrive && s.waited<60)
+    {
+        bool walking=false;
+        if(Creature* c=ActorFor(p,s,d.host))walking=c->isMoving() || Ashes::Route::Busy(c);
+        for(uint32 e:d.cast)if(Creature* c=ActorFor(p,s,e))if(c->isMoving() || Ashes::Route::Busy(c))walking=true;
+        if(walking){++s.waited;s.remaining=1000;return;}
+    }
     SceneLine const& l=d.lines[s.next++];
     s.remaining=l.delay;
     if(l.speaker==-2){RunEvent(p,s,d,l,false);return;}
     SayLine(p,s,d,l);
+}
+// 5.0.1: some scenes need nobody to ask for them: they begin when the player has stood beside the host for a few seconds.
+void WatchAutoScenes(Player* p,PlayerState& s)
+{
+    if(s.scene>=0 || s.epi>=0){s.alone=0;return;}
+    for(std::size_t i=0;i<std::size(Scenes);++i)
+    {
+        if(std::find(std::begin(AutoScenes),std::end(AutoScenes),Scenes[i].quest)==std::end(AutoScenes) || !SceneReady(p,s,Scenes[i]))continue;
+        Creature* host=ActorFor(p,s,Scenes[i].host);
+        if(!host || p->GetDistance(host)>9.0f || host->isMoving() || Ashes::Route::Busy(host))continue;
+        if(++s.alone<4)return;
+        s.alone=0;s.scene=int32(i);s.next=0;s.waited=0;s.remaining=500;s.shaken=false;s.talking=false;
+        return;
+    }
+    s.alone=0;
 }
 // After a quest is handed in. It starts only for a player who is still with the one who took it.
 void WatchEpilogues(Player* p,PlayerState& s)
@@ -676,11 +822,23 @@ void WatchRemarks(Player* p,PlayerState& s)
         c->HandleEmoteCommand(r.emote?r.emote:uint32(EMOTE_ONESHOT_TALK));   // he says it where he stands; he does not turn
     }
 }
-Creature* ChatSpeaker(Player* p,ChatLine const& l)
+constexpr float ChatReach=16.5f;      // 5.0.2: people further apart than this do not talk to each other
+Creature* ChatSpeaker(Player* p,PlayerState const& s,ChatLine const& l)
 {
-    Creature* c=p->FindNearestCreature(l.entry,32.0f,true);
-    if(!c && l.entry2)c=p->FindNearestCreature(l.entry2,32.0f,true);
-    return c && c->IsVisible() && !c->IsInCombat() && !c->isMoving()?c:nullptr;
+    auto fit=[&](uint32 e)
+    {
+        Creature* c=e?p->FindNearestCreature(e,32.0f,true):nullptr;
+        return c && c->IsVisible() && !c->IsInCombat() && !c->isMoving() && !s.hidden.count(c->GetGUID())?c:nullptr;
+    };
+    Creature* c=fit(l.entry);
+    return c?c:fit(l.entry2);
+}
+// Blizzard's own people look again where they looked before, once they have finished.
+void ChatOver(Player* p,PlayerState& s)
+{
+    for(ObjectGuid const& g:s.chatWho)
+        if(Creature* c=Find(p,g))if(!c->IsSummon() && c->GetSpawnId() && !c->isMoving() && !c->IsInCombat())if(CreatureData const* at=c->GetCreatureData())if(!at->movementType)c->SetFacingTo(at->orientation);
+    s.chat=-1;s.chatWait=urand(50,110);s.chatWho.clear();
 }
 void WatchChatter(Player* p,PlayerState& s)
 {
@@ -689,10 +847,10 @@ void WatchChatter(Player* p,PlayerState& s)
     {
         if(s.chatGap){--s.chatGap;return;}
         Chatter const& g=Chatters[s.chat];
-        if(s.chatLine>=g.count || !p->IsAlive()){s.chat=-1;s.chatWait=urand(50,110);return;}
+        if(s.chatLine>=g.count || !p->IsAlive()){ChatOver(p,s);return;}
         ChatLine const& l=ChatLines[g.first+s.chatLine];
-        Creature* c=ChatSpeaker(p,l);
-        if(!c){s.chat=-1;s.chatWait=urand(50,110);return;}
+        Creature* c=ChatSpeaker(p,s,l);
+        if(!c){ChatOver(p,s);return;}
         if(s.chatLine>0)if(Creature* before=Find(p,s.chatWho.back()))if(before!=c){c->SetFacingToObject(before);before->SetFacingToObject(c);}
         Speak(p,c,l.text);c->HandleEmoteCommand(l.emote?l.emote:uint32(EMOTE_ONESHOT_TALK));
         s.chatWho.push_back(c->GetGUID());++s.chatLine;
@@ -710,7 +868,13 @@ void WatchChatter(Player* p,PlayerState& s)
         if(g.begun){QuestStatus const q=p->GetQuestStatus(g.begun);if(q==QUEST_STATUS_NONE && !p->GetQuestRewardStatus(g.begun))continue;}
         if(g.until && p->GetQuestRewardStatus(g.until))continue;
         bool all=true;
-        for(uint32 k=0;k<g.count && all;++k)all=ChatSpeaker(p,ChatLines[g.first+k])!=nullptr;
+        Creature* before=nullptr;
+        for(uint32 k=0;k<g.count && all;++k)
+        {
+            Creature* c=ChatSpeaker(p,s,ChatLines[g.first+k]);
+            all=c && (!before || before==c || before->GetDistance2d(c)<ChatReach);
+            if(c)before=c;
+        }
         if(all)can.push_back(i);
     }
     if(can.empty())return;
@@ -718,29 +882,66 @@ void WatchChatter(Player* p,PlayerState& s)
     std::rotate(s.chatLast.rbegin(),s.chatLast.rbegin()+1,s.chatLast.rend());s.chatLast[0]=pick;
     s.chat=int32(pick);s.chatLine=0;s.chatGap=0;s.chatWho.clear();
 }
+// 5.0.1: which quests have been announced is kept with the character, so nobody hears of one twice, and nobody misses one that
+// was already open when he logged in. The core's own table for the settings of modules holds it.
+std::map<ObjectGuid,std::set<uint32>> announced;
+std::set<uint32>& Announced(Player* p)
+{
+    auto it=announced.find(p->GetGUID());
+    if(it!=announced.end())return it->second;
+    std::set<uint32>& known=announced[p->GetGUID()];
+    if(QueryResult r=CharacterDatabase.Query("SELECT data FROM character_settings WHERE guid = {} AND source = 'ashes-messengers'",p->GetGUID().GetCounter()))
+    {
+        std::string const all=r->Fetch()[0].Get<std::string>();
+        char const* t=all.c_str();char* end=nullptr;
+        for(;;){unsigned long const n=std::strtoul(t,&end,10);if(end==t)break;known.insert(uint32(n));t=end;}
+    }
+    return known;
+}
+void Announce(Player* p,std::set<uint32>& known,uint32 quest)
+{
+    known.insert(quest);
+    std::string all;for(uint32 q:known){if(!all.empty())all+=' ';all+=std::to_string(q);}
+    CharacterDatabase.Execute("REPLACE INTO character_settings (guid, source, data) VALUES ({}, 'ashes-messengers', '{}')",p->GetGUID().GetCounter(),all);
+}
+bool Offers(uint32 entry,uint32 quest)
+{
+    QuestRelationBounds const own=sObjectMgr->GetCreatureQuestRelationBounds(entry);
+    for(auto it=own.first;it!=own.second;++it)if(it->second==quest)return true;
+    return false;
+}
 void WatchAlerts(Player* p,PlayerState& s)
 {
+    if(s.offerWait)--s.offerWait;      // 5.0.2: once a second, not once for every quest that has a courier
     for(std::size_t i=0;i<std::size(Alerts);++i)
     {
         Alert const& a=Alerts[i];
-        if(!a.quest)continue;
+        if(!a.quest || a.kind!=AlertOffer)continue;
         Quest const* q=sObjectMgr->GetQuestTemplate(a.quest);
-        bool const now=q && p->CanTakeQuest(q,false);
-        if(a.kind==AlertOffer)
-        {
-            // 3.2: no letter: he comes to the player wherever he is, and again later if the quest was left
-            if(s.offerWait){--s.offerWait;continue;}
-            if(!now || s.courierStep || !CourierCan(p) || p->FindNearestCreature(a.sender,30.0f,true))continue;
-            if(SendCourier(p,s,uint32(i)))s.offerWait=180;
-            continue;
-        }
-        if(!s.alertsKnown || !now || s.open[i]){s.open[i]=now;continue;}
-        s.open[i]=true;
-        if(p->FindNearestCreature(a.sender,30.0f,true))continue;   // he is standing right there
-        if(a.kind==AlertCourier && !s.courierStep && CourierCan(p) && SendCourier(p,s,uint32(i)))continue;
-        SendLetter(p,a);
+        // 3.2: no letter: he comes to the player wherever he is, and again later if the quest was left
+        if(!q || s.offerWait || !p->CanTakeQuest(q,false) || s.courierStep || !CourierCan(p))continue;
+        if(p->FindNearestCreature(a.sender,30.0f,true) && Offers(a.sender,a.quest))continue;      // 5.0.2: he can offer it himself
+        if(SendCourier(p,s,uint32(i)))s.offerWait=300;
     }
-    s.alertsKnown=true;
+    if(s.alertWait){--s.alertWait;return;}
+    std::set<uint32>& known=Announced(p);
+    for(std::size_t i=0;i<std::size(Alerts);++i)
+    {
+        Alert const& a=Alerts[i];
+        if(!a.quest || a.kind==AlertOffer || known.count(a.quest))continue;
+        Quest const* q=sObjectMgr->GetQuestTemplate(a.quest);
+        if(!q || !p->CanTakeQuest(q,false))continue;
+        // The way into a region: only for the Forsaken, and not for somebody who has long outgrown it.
+        bool const everybody=!q->GetRequiredClasses() && q->GetMinLevel()<50;
+        if(p->FindNearestCreature(a.sender,30.0f,true) || (everybody && (p->getRace()!=RACE_UNDEAD_PLAYER || p->GetLevel()>q->GetMinLevel()+8))){Announce(p,known,a.quest);continue;}
+        if(a.kind==AlertCourier && s.alertTries<60)
+        {
+            if(s.courierStep || !CourierCan(p) || !SendCourier(p,s,uint32(i))){++s.alertTries;return;}      // he tries for a minute
+        }
+        else SendLetter(p,a);
+        s.alertTries=0;s.alertWait=45;Announce(p,known,a.quest);
+        return;      // one after the other
+    }
 }
 class ashes_field_player : public PlayerScript
 {
@@ -764,12 +965,13 @@ public:
         if(s.poll>diff){s.poll-=diff;return;}
         s.poll=1000;
         if(!p->IsAlive()){ClearAll(p,s);return;}
-        UpdateHides(p,s);UpdateActors(p,s);UpdateExplore(p);WatchAlerts(p,s);WatchRemarks(p,s);WatchChatter(p,s);UpdateCourier(p,s);
+        UpdateHides(p,s);UpdateActors(p,s);UpdateExplore(p);WatchAlerts(p,s);WatchAutoScenes(p,s);WatchRemarks(p,s);WatchChatter(p,s);UpdateCourier(p,s);
     }
     void OnPlayerBeforeLogout(Player* p) override
     {
         std::lock_guard<std::mutex> l(guard);auto it=states.find(p->GetGUID());
         if(it!=states.end()){ClearAll(p,it->second);states.erase(it);}
+        announced.erase(p->GetGUID());
     }
     bool OnPlayerBeforeTeleport(Player* p,uint32,float,float,float,float,uint32,Unit*) override
     {
@@ -781,7 +983,7 @@ public:
 class ashes_scene_host : public CreatureScript
 {
 public:
-    ashes_scene_host():CreatureScript("ashes_scene_host"){}
+    ashes_scene_host(char const* name="ashes_scene_host"):CreatureScript(name){}
     bool OnGossipHello(Player* p,Creature* c) override
     {
         std::lock_guard<std::mutex> l(guard);PlayerState& s=states[p->GetGUID()];
@@ -813,7 +1015,7 @@ public:
         if(Scenes[i].host!=c->GetEntry())return true;
         std::lock_guard<std::mutex> l(guard);PlayerState& s=states[p->GetGUID()];
         if(s.scene>=0 || !SceneReady(p,s,Scenes[i]))return true;
-        s.scene=int32(i);s.next=0;s.remaining=500;s.shaken=false;s.talking=false;
+        s.scene=int32(i);s.next=0;s.waited=0;s.remaining=500;s.shaken=false;s.talking=false;
         return true;
     }
 };
@@ -914,4 +1116,35 @@ public:
     CreatureAI* GetAI(Creature* c) const override {return new AI(c);}
 };
 }
-void AddSC_ashes_field(){new ashes_field_player();new ashes_scene_host();new ashes_heal_target();new ashes_routine();}
+namespace {
+// 4.1.1: one who has something to tell and has to keep the dead off while he does. He fights what comes near his place,
+// goes back to it, and leaves off looking for more as long as the player stands with him.
+class ashes_scene_fighter : public ashes_scene_host
+{
+public:
+    ashes_scene_fighter():ashes_scene_host("ashes_scene_fighter"){}
+    struct AI : public Ashes::Helper::AI
+    {
+        AI(Creature* c):Ashes::Helper::AI(c){}
+        Position place; bool placed=false;
+        void Idle(uint32 diff) override
+        {
+            if(look>diff){look-=diff;return;}
+            look=1200;
+            if(!placed){placed=true;place=me->GetPosition();}
+            if(me->IsImmuneToNPC())me->SetImmuneToNPC(false);
+            Player* p=Ashes::Helper::Master(me);
+            // 5.0.2: whoever is his enemy, wherever he stands. While the player listens to him he only deals with what comes close,
+            // unless one of the two is already being attacked.
+            bool const listens=p && p->GetDistance(me)<=7.0f && !p->IsInCombat() && !me->IsInCombat();
+            if(Creature* foe=Ashes::Helper::NearestFoe(me,listens?10.0f:24.0f))
+                if(foe->GetDistance2d(place.GetPositionX(),place.GetPositionY())<26.0f){Ashes::Helper::Engage(me,foe);return;}
+            if(me->isMoving())return;
+            if(me->GetDistance2d(place.GetPositionX(),place.GetPositionY())>1.5f)
+                me->GetMotionMaster()->MovePoint(0,place.GetPositionX(),place.GetPositionY(),place.GetPositionZ(),FORCED_MOVEMENT_WALK,0.f,place.GetOrientation(),true,true);
+        }
+    };
+    CreatureAI* GetAI(Creature* c) const override {return new AI(c);}
+};
+}
+void AddSC_ashes_field(){new ashes_scene_fighter();new ashes_field_player();new ashes_scene_host();new ashes_heal_target();new ashes_routine();}

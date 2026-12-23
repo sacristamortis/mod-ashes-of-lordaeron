@@ -4,6 +4,7 @@
 // meat wagons, Quinn and Rane at the player's side, and the spoken scenes at the slave pens, the cave, Strahnbrad, the
 // Ruins of Lordaeron and among the dead. Places come from the director's GPS sheet (content/r310_world.py).
 // Everyone this file brings is a personal summon: only the player whose story it is sees him.
+#include "../../shared/ashes_helper.h"
 #include "ScriptMgr.h"
 #include "Player.h"
 #include "Creature.h"
@@ -45,7 +46,7 @@ using namespace Data;
 // the green firework, and the priest's Silence (refreshed while the player is in the ogre's body).
 constexpr uint32 SpellBurst = 46225, SpellRumble = 33271, SpellRedFirework = 6668, SpellGreenFirework = 11541, SpellSilence = 15487;
 constexpr uint32 FireBig = 190797, FireMedium = 190795, PlagueFog = 191371;
-constexpr uint32 OgreFaction = 45;
+constexpr uint32 OgreFaction = 45, OgreWarFaction = 554;      // 5.0.2: 554 is hostile to the humans of Stromgarde, 45 is not
 constexpr uint32 TickMs = 1000;
 
 bool Open(Player* p, uint32 q) { return p->GetQuestStatus(q) == QUEST_STATUS_INCOMPLETE; }
@@ -74,14 +75,12 @@ Creature* Fighter(Player* p, uint32 entry, Pos const& a)
     if (c) { c->SetImmuneToNPC(false); c->SetImmuneToPC(true); c->SetReactState(REACT_DEFENSIVE); }
     return c;
 }
-// Sends a fighter at a foe; the foe answers if nobody else has his attention.
+// Sends a fighter at a foe, and the foe at him (shared/ashes_helper.h).
 void Engage(Creature* c, Creature* foe)
 {
-    if (!c || !foe || !foe->IsAlive() || c->GetVictim() == foe) return;
-    c->SetImmuneToNPC(false);
+    if (!c || !foe || !foe->IsAlive()) return;
     if (foe->IsImmuneToNPC()) foe->SetImmuneToNPC(false);
-    if (c->AI()) c->AI()->AttackStart(foe);
-    if (!foe->IsInCombat()) foe->EngageWithTarget(c);
+    Ashes::Helper::Engage(c, foe);
 }
 void Speak(Player* p, Creature* c, std::string t)
 {
@@ -226,13 +225,13 @@ std::list<Creature*> Foes(Player* p, float range)
 void Fight(Creature* man, std::list<Creature*> const& foes, Pos const& station)
 {
     if (!man->IsAlive()) return;
-    if (man->IsInCombat() && man->GetVictim())
+    if (man->GetVictim())
     {
-        if (man->GetDistance2d(station.x, station.y) > 30.0f) { man->CombatStop(true); RunTo(man, station, true); }   // not chased off his post
+        if (man->GetDistance2d(station.x, station.y) > 46.0f) { man->CombatStop(true); RunTo(man, station, true); }   // not chased off his post
         return;
     }
-    Creature* best = nullptr; float bd = 18.0f;
-    for (Creature* f : foes) { float d = man->GetDistance(f); if (d < bd && Dist2(f, station) < 22.0f) { bd = d; best = f; } }
+    Creature* best = nullptr; float bd = 34.0f;      // 5.0.2: they look much further, and go straight on to the next one
+    for (Creature* f : foes) { float d = man->GetDistance(f); if (d < bd && Dist2(f, station) < 36.0f && man->IsWithinLOSInMap(f)) { bd = d; best = f; } }
     if (best) { Engage(man, best); return; }
     if (man->GetDistance2d(station.x, station.y) > 2.5f) { if (!man->isMoving()) RunTo(man, station, true); return; }
     if (!man->isMoving() && std::abs(man->GetOrientation() - station.o) > 0.2f) man->SetFacingTo(station.o);
@@ -377,7 +376,7 @@ void UpdateFollowers(Player* p, State& s, Unit* body)
         for (uint32 k = 0; k < std::size(FollowerLines); ++k)
             if (Creature* f = Fighter(p, OgreFollower, Beside(here, o, (float(k) - 1.0f) * 3.0f, 9.0f + 2.0f * float(k))))
             {
-                f->SetFaction(OgreFaction);
+                f->SetFaction(OgreWarFaction);
                 f->GetMotionMaster()->MoveFollow(body, 2.5f + float(k), float(M_PI) * (0.6f + 0.4f * float(k)));
                 char const* line = FollowerLines[k];
                 f->m_Events.AddEventAtOffset([p, f, line] { if (p->IsInWorld() && f->IsAlive()) { Speak(p, f, line); f->HandleEmoteCommand(EMOTE_ONESHOT_BATTLE_ROAR); } }, std::chrono::milliseconds(700 + 1500 * k));
@@ -389,7 +388,13 @@ void UpdateFollowers(Player* p, State& s, Unit* body)
     for (auto& g : s.followers)
         if (Creature* f = Get(p, g))
         {
-            if (t && t->IsAlive() && f->GetDistance(t) < 35.0f) { Engage(f, t); continue; }
+            if (f->GetVictim() && f->GetVictim()->IsAlive() && f->GetDistance(body) < 30.0f) continue;      // he has somebody already
+            // 5.0.2: whoever goes for the chief, then whoever the chief is after, then the nearest human he can see
+            Creature* foe = nullptr;
+            for (Unit* u : body->getAttackers()) if (Creature* c = u->ToCreature()) if (f->GetDistance(c) < 30.0f) { foe = c; break; }
+            if (!foe && t && t->IsAlive() && f->GetDistance(t) < 35.0f) foe = t;
+            if (!foe && f->GetDistance(body) < 22.0f) foe = Ashes::Helper::Nearest(f, { 2583, 2584, 2585, 2738, WarHuman }, 20.0f);
+            if (foe) { Engage(f, foe); continue; }
             if (f->IsInCombat() && f->GetDistance(body) > 30.0f) f->CombatStop(true);
             if (!f->IsInCombat() && f->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
                 f->GetMotionMaster()->MoveFollow(body, 3.0f, float(M_PI) * 0.8f);
@@ -902,42 +907,15 @@ public:
     };
     CreatureAI* GetAI(Creature* c) const override { return new AI(c); }
 };
-// 3.2: those who fight beside the player: the soldiers of the Defilers, Quinn and Rane, the ogres who follow their
-// chief. They fight for real, but they leave the last blow to the player and they do not fall.
-uint32 Clamp(Unit* victim, uint32 damage, uint32 pct)
-{
-    uint32 const floor = std::max<uint32>(1, victim->CountPctFromMaxHealth(int32(pct)));
-    if (victim->GetHealth() <= floor) return 0;
-    return std::min(damage, victim->GetHealth() - floor);
-}
-struct HelperAI : public ScriptedAI
-{
-    HelperAI(Creature* c) : ScriptedAI(c) { me->SetReactState(REACT_DEFENSIVE); }
-    uint32 rest = 0;
-    void DamageDealt(Unit* victim, uint32& damage, DamageEffectType, SpellSchoolMask) override
-    {
-        if (victim && !victim->IsControlledByPlayer()) damage = Clamp(victim, damage, 12);
-    }
-    void DamageTaken(Unit*, uint32& damage, DamageEffectType, SpellSchoolMask) override { damage = Clamp(me, damage, 30); }
-    void EnterEvadeMode(EvadeReason) override { me->CombatStop(true); me->GetThreatMgr().ClearAllThreat(); }   // the script sends him back
-    void UpdateAI(uint32 diff) override
-    {
-        if (!UpdateVictim())
-        {
-            if ((rest += diff) >= 2000) { rest = 0; if (!me->IsInCombat() && me->GetHealth() < me->GetMaxHealth()) me->ModifyHealth(int32(me->CountPctFromMaxHealth(8))); }
-            return;
-        }
-        DoMeleeAttackIfReady();
-    }
-};
+// Those who fight beside the player: shared/ashes_helper.h.
 class ashes_defiler final : public CreatureScript
 {
 public:
     ashes_defiler() : CreatureScript("ashes_defiler") { }
-    CreatureAI* GetAI(Creature* c) const override { return new HelperAI(c); }
+    CreatureAI* GetAI(Creature* c) const override { return new Ashes::Helper::AI(c); }
 };
-// 3.2: the war in the town: Boulderfist and Stromgarde at each other's throats. They hurt each other but nobody falls to
-// the other side; the player can still kill either.
+// 3.2: the war in the town: Boulderfist and Stromgarde at each other's throats. 4.1.1: they kill each other. Whoever falls to
+// the other side is back sooner than one whom the player has killed, so the town does not run empty.
 class ashes_arathi_brawler final : public CreatureScript
 {
 public:
@@ -945,17 +923,16 @@ public:
     struct AI : public ScriptedAI
     {
         AI(Creature* c) : ScriptedAI(c) { }
-        uint32 look = urand(500, 2500);
+        uint32 look = urand(500, 2500);      // 5.0.2: their colours are hostile to each other now (content/r502.py)
         bool Ogre() const { return std::find(std::begin(OgreEntries), std::end(OgreEntries), me->GetEntry()) != std::end(OgreEntries); }
-        void DamageDealt(Unit* victim, uint32& damage, DamageEffectType, SpellSchoolMask) override { if (victim && !victim->IsControlledByPlayer()) damage = Clamp(victim, damage, 20); }
-        void DamageTaken(Unit* by, uint32& damage, DamageEffectType, SpellSchoolMask) override { if (by && !by->IsControlledByPlayer()) damage = Clamp(me, damage, 20); }
+        void JustDied(Unit* by) override { if (!by || !by->IsControlledByPlayer()) me->SetRespawnTime(75); }
         void UpdateAI(uint32 diff) override
         {
             if (UpdateVictim()) { DoMeleeAttackIfReady(); return; }
             if (look > diff) { look -= diff; return; }
             look = 2000;
             if (me->IsInEvadeMode() || !me->IsAlive()) return;
-            Creature* best = nullptr; float bd = 18.0f;
+            Creature* best = nullptr; float bd = 30.0f;
             auto scan = [&](uint32 const* b, uint32 const* e) {
                 for (; b != e; ++b) { std::list<Creature*> l; me->GetCreatureListWithEntryInGrid(l, *b, bd); for (Creature* c : l) if (c->IsAlive() && c->IsVisible() && me->GetDistance(c) < bd && me->IsWithinLOSInMap(c)) { bd = me->GetDistance(c); best = c; } }
             };
@@ -1008,7 +985,7 @@ public:
         if (action == GOSSIP_ACTION_INFO_DEF + 1) Travel(p, c, "", RaneTp[0]); else CloseGossipMenuFor(p);
         return true;
     }
-    CreatureAI* GetAI(Creature* c) const override { return new HelperAI(c); }   // the same Rane walks at the player's side
+    CreatureAI* GetAI(Creature* c) const override { return new Ashes::Helper::AI(c); }   // the same Rane walks at the player's side
 };
 // Or'Kalar's last stand (98163): he curses them all, and the last of it as he falls.
 class ashes_arathi_orkalar final : public CreatureScript

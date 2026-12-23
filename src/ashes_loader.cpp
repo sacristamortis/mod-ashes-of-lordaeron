@@ -9,9 +9,14 @@ void AddSC_ashes_arathi();
 void AddSC_ashes_scarlet();
 void AddSC_ashes_hinterlands();
 void AddSC_ashes_western_plaguelands();
+void AddSC_ashes_wpl();
+void AddSC_ashes_epl();
+void AddSC_ashes_end();
 void AddSC_ashes_eastern_plaguelands();
+void AddSC_ashes_arrival();
 void AddSC_ashes_field();
 void AddSC_ashes_world_stage();
+void AddSC_ashes_standing();
 void Addmod_ashes_of_lordaeronScripts()
 {
     AddSC_ashes_introductions();
@@ -25,7 +30,12 @@ void Addmod_ashes_of_lordaeronScripts()
     AddSC_ashes_scarlet();
     AddSC_ashes_hinterlands();
     AddSC_ashes_western_plaguelands();
+    AddSC_ashes_wpl();
+    AddSC_ashes_epl();
+    AddSC_ashes_end();
     AddSC_ashes_eastern_plaguelands();
+    AddSC_ashes_arrival();
     AddSC_ashes_field();
     AddSC_ashes_world_stage();
+    AddSC_ashes_standing();
 }
