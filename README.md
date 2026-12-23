@@ -29,7 +29,9 @@ The prerequisites of certain Vanilla quests have also been revised to improve na
 
 Major corner stones throughout the different regions have received special attention (within the bounds of the 3.3.5a engine). From the siege of Stromgarde in Arathi Highlands, the coming of Naxxramas over the Eastern Plaguelands, to even the rising of Dalaran city from the ruins. Small moments that enrich the story telling in-game, without taking control from the player away. NPC's now emote during their quest dialogues, and over a dozen have received new animations to further immerse yourself in the world.
 
-[![Video preview](https://img.youtube.com/vi/jbzrhKa5qPA/maxresdefault.jpg)](https://www.youtube.com/watch?v=jbzrhKa5qPA)
+| Naxxramas Arrives | Dalaran Rises |
+|:---:|:---:|
+| [![Video 1](https://img.youtube.com/vi/Kjwmi43nzyI/maxresdefault.jpg)](https://www.youtube.com/watch?v=Kjwmi43nzyI) | [![Video 2](https://img.youtube.com/vi/jbzrhKa5qPA/maxresdefault.jpg)](https://www.youtube.com/watch?v=jbzrhKa5qPA) |
 
 <img src="assets/phased-world.png">
 
