@@ -1,7 +1,7 @@
 <h1 align="center">World of Warcraft: The Ashes of Lordaeron</h1>
 <div align="center">
 
-![Status](https://img.shields.io/badge/Status-In_Development-orange)
+![Status](https://img.shields.io/badge/Status-Complete-green)
 ![Platform](https://img.shields.io/badge/Platform-AzerothCore-blue)
 ![Client](https://img.shields.io/badge/Client-3.3.5a-red)
 ![Campaign](https://img.shields.io/badge/Campaign-Level_1--60-gold)
@@ -10,7 +10,6 @@
 </div>
 
 **World of Warcraft: The Ashes of Lordaeron** is a story-driven Classic+ expansion for the Forsaken. The main campaign spans levels 1–60 and develops the regions most closely associated with Lordaeron and the history of the northern Eastern Kingdoms (Tirisfal, Silverpine, Hillsbrad, Arathi, Western & Eastern Plaguelands), with hundreds of original quests, ranging from small, character-driven stories to extensive, multi-region campaigns. Every new quest is intended to contribute something worthwhile to the world, whether through characterization, atmosphere, exploration, gameplay, or narrative development. In addition to this, the Forsaken also receive the Paladin class, with its own extensive campaign and memorable characters.
-
 
 
 ## Features
@@ -40,76 +39,22 @@ To feel that your every step and action matters, many quest chains received phas
 Developing relationships between the player and the inhabitants of Lordaeron has also been touched upon. Characters encountered during the earliest adventures may return throughout the campaign, appearing in different circumstances as their lives and responsibilities develop.
 
 
-
-# Public alpha 0.3.0.
-
-> **Spoilers.** The SQL files contain every line of the story. If you want to play it fresh, don't read them.
-
-## What the module contains
-| | |
-|---|---|
-| Quests | 482 campaign quests (236 offered; the rest are retired IDs kept for save-game safety), plus rewrites and new prerequisites for original quests in the campaign's zones |
-| Paladin chapters | 64 class quests, level 2 to 60 |
-| Characters | 271 creature templates; personal per-player scenes in which people walk, kneel, work and talk; people who move as the story moves |
-| Staged world | Hillsbrad and the Alterac Mountains change for each player as his own quests progress (phasing), as do several places in Tirisfal and Silverpine |
-| Classes | Undead Paladin, Undead Hunter, Human Hunter, Night Elf Mage (class foundation) |
-| Script code | one AzerothCore module (C++), no core changes |
-| Client | one patch file with the new data and appearances, plus an optional tool that adds one model from your own client: [`client/`](client/README.md) |
-
-## Status of this alpha
-| Region | Levels | State |
-|---|---|---|
-| Tirisfal Glades, Deathknell, Brill, Undercity | 1–12 | Playtested and revised |
-| Silverpine Forest, Shadowfang Keep | 10–27 | Playtested and revised |
-| Hillsbrad Foothills | 23–33 | Playtested and revised |
-| Alterac Mountains | 30–43 | Playtested and revised |
-| Paladin chapters to level 43 | 2–43 | Playtested and revised |
-| Arathi Highlands | 36–44 | Playtested and revised |
-| Western Plaguelands | 50–60 | Early version, not yet playtested |
-| Eastern Plaguelands | 56–60 | Early version, not yet playtested |
-| Paladin chapters 43–60, dungeons, raids | 43–60 | Early version, not yet playtested |
-
-
 ## Requirements
 - AzerothCore WotLK, master branch. Developed and tested at commit
   `5b770ccdfaca790c0037c6ca0a753a39e0202c91` (28 Nov 2026). Newer revisions should work; schema changes in the
   world tables the module writes would show up as SQL errors at startup.
 - A WoW 3.3.5a (12340) client.
-- Recommended: [mod-autobalance](https://github.com/azerothcore/mod-autobalance). Dungeons and raids in the
+  [mod-autobalance](https://github.com/azerothcore/mod-autobalance). Dungeons and raids in the
   campaign are designed to be played solo with it.
-- Optional: [mod-individual-progression](https://github.com/ZhengPeiRu21/mod-individual-progression). The
-  campaign respects its Classic phase but does not need it.
+- [mod-individual-progression](https://github.com/ZhengPeiRu21/mod-individual-progression).
 
 ## Installation
-1. **Back up your world database.**
-2. Put the module in your AzerothCore source tree:
-   ```bash
-   cd azerothcore-wotlk/modules
-   git clone https://github.com/sacristamortis/mod-ashes-of-lordaeron.git
-   ```
-3. Re-run CMake and rebuild the server as you normally do.
-4. Start the worldserver. AzerothCore's database updater applies the module's SQL from `data/sql/db-world`
-   automatically (keep `Updates.EnableDatabases` including the world database, which is the default).
-5. Client: download patch-L.MPQ from the release, then copy into your WoW `Data` folder and delete the client's
-   `Cache` folder. Every player needs the patch.
+Download `patch-L.MPQ` from release, put it in your WoW `Data` folder (replace the old one) and delete the `Cache` folder.
 
-The SQL files are idempotent: applying them again gives the same result.
+Back up your world database, replace the module folder, rebuild and start the worldserver. The SQL applies by itself, also over an alpha. **Make the server maps again with the new patch.**
 
-## Playing
-- Create a Forsaken character. Deathknell's quests lead into the campaign; the Paladin chapters also begin
-  in Deathknell.
-- Other Horde races can play the general campaign from Tirisfal onward.
-- Quest markers are on the world map; no addons are needed.
+**Naxxramas** needs [mod-individual-progression](https://github.com/ZhengPeiRu21/mod-individual-progression). Everything else works without it. [mod-autobalance](https://github.com/azerothcore/mod-autobalance) is recommended for the dungeons and raids.
 
-**Client data.** The client patch replaces whole DBC files (Spell, Item, CreatureDisplayInfo,
-CreatureDisplayInfoExtra, CreatureModelData, SkillLineAbility, CharBaseInfo, CharStartOutfit,
-SkillRaceClassInfo). If another client patch on your server changes the same files, the two must be merged.
-
-## Uninstalling
-Stop the server, remove the module from `modules/`, rebuild, then run `tools/uninstall-world.sql` against
-your world database. It deletes the module's rows and restores the original rows it changed, and clears the
-module's entries from the `updates` table. Remove `patch-L.MPQ` from the clients. Characters of the four new
-class combinations are not converted; deal with them first.
 
 
 ## License and Disclaimer
