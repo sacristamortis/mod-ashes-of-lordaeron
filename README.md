@@ -1,4 +1,4 @@
-<h1 align="center">World of Warcraft: The Ashes of Lordaeron</h1>
+<h1 align="center">World of Warcraft: Ashes of Lordaeron</h1>
 <div align="center">
 
 ![Status](https://img.shields.io/badge/Status-Complete-green)
@@ -9,7 +9,13 @@
 
 </div>
 
+<p align="center">
+  <img src="assets/logo.png" width="400">
+</p>
+
 **World of Warcraft: The Ashes of Lordaeron** is a story-driven Classic+ expansion for the Forsaken. The main campaign spans levels 1–60 and develops the regions most closely associated with Lordaeron and the history of the northern Eastern Kingdoms (Tirisfal, Silverpine, Hillsbrad, Arathi, Western & Eastern Plaguelands), with hundreds of original quests, ranging from small, character-driven stories to extensive, multi-region campaigns. Every new quest is intended to contribute something worthwhile to the world, whether through characterization, atmosphere, exploration, gameplay, or narrative development. In addition to this, the Forsaken also receive the Paladin class, with its own extensive campaign and memorable characters.
+
+[![Video 3](https://img.youtube.com/vi/6e4QGTuXkH0/maxresdefault.jpg)](https://www.youtube.com/watch?v=6e4QGTuXkH0)
 
 
 ## Features
@@ -28,7 +34,7 @@ The prerequisites of certain Vanilla quests have also been revised to improve na
 
 Major corner stones throughout the different regions have received special attention (within the bounds of the 3.3.5a engine). From the siege of Stromgarde in Arathi Highlands, the coming of Naxxramas over the Eastern Plaguelands, to even the rising of Dalaran city from the ruins. Small moments that enrich the story telling in-game, without taking control from the player away. NPC's now emote during their quest dialogues, and over a dozen have received new animations to further immerse yourself in the world.
 
-| Naxxramas Arrives | Dalaran Rises |
+| Naxxramas | Dalaran |
 |:---:|:---:|
 | [![Video 1](https://img.youtube.com/vi/Kjwmi43nzyI/maxresdefault.jpg)](https://www.youtube.com/watch?v=Kjwmi43nzyI) | [![Video 2](https://img.youtube.com/vi/jbzrhKa5qPA/maxresdefault.jpg)](https://www.youtube.com/watch?v=jbzrhKa5qPA) |
 
@@ -59,4 +65,4 @@ Back up your world database, replace the module folder, rebuild and start the wo
 
 ## License and Disclaimer
 
-World of Warcraft: The Ashes of Lordaeron is an independent, unofficial, non-commercial fan project. It is not affiliated with, endorsed by, sponsored by, or associated with Blizzard Entertainment or Microsoft. World of Warcraft, Warcraft III, Warcraft, and their associated characters, locations, trademarks, artwork, and intellectual property belong to their respective rights holders. Third-party software and assets remain subject to their respective licenses and ownership. Licensing and distribution terms for original project contributions will be established before public release.
+World of Warcraft: The Ashes of Lordaeron is an independent, unofficial, non-commercial fan project. It is not affiliated with, endorsed by, sponsored by, or associated with Blizzard Entertainment or Microsoft. World of Warcraft, Warcraft III, Warcraft, and their associated characters, locations, trademarks, artwork, and intellectual property belong to their respective rights holders. Third-party software and assets remain subject to their respective licenses and ownership.
