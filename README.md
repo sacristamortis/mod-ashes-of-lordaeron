@@ -45,22 +45,29 @@ To feel that your every step and action matters, many quest chains received phas
 Developing relationships between the player and the inhabitants of Lordaeron has also been touched upon. Characters encountered during the earliest adventures may return throughout the campaign, appearing in different circumstances as their lives and responsibilities develop.
 
 
+
 ## Requirements
 - AzerothCore WotLK, master branch. Developed and tested at commit
   `5b770ccdfaca790c0037c6ca0a753a39e0202c91` (28 Nov 2026). Newer revisions should work; schema changes in the
   world tables the module writes would show up as SQL errors at startup.
 - A WoW 3.3.5a (12340) client.
-  [mod-autobalance](https://github.com/azerothcore/mod-autobalance). Dungeons and raids in the
-  campaign are designed to be played solo with it.
+- [**mod-cornerstone**](https://github.com/sacristamortis/mod-cornerstone) **1.0.0 or newer**, the shared base of these campaigns. It brings the client patch `patch-X.MPQ`.
 - [mod-individual-progression](https://github.com/ZhengPeiRu21/mod-individual-progression).
+- [mod-autobalance](https://github.com/azerothcore/mod-autobalance) is recommended. The dungeons and raids of the
+  campaign are designed to be played solo with it.
 
 ## Installation
-Download `patch-L.MPQ` from release, put it in your WoW `Data` folder (replace the old one) and delete the `Cache` folder.
+1. Back up your world and character databases.
+2. Put `mod-cornerstone` and this module into the `modules` folder of your AzerothCore source, run CMake and build the server again.
+3. Put `patch-X.MPQ` from the [release of mod-cornerstone](https://github.com/sacristamortis/mod-cornerstone/releases) into the `Data` folder of the client. **Take the old `patch-L.MPQ` out**, and delete the `Cache` folder.
+4. Make the server maps again with the new patch, as the README of mod-cornerstone describes.
+5. Start the worldserver. The SQL applies by itself, also over an older version. The log says whether the module has found mod-cornerstone.
 
-Back up your world database, replace the module folder, rebuild and start the worldserver. The SQL applies by itself, also over an alpha. **Make the server maps again with the new patch.**
+**Coming from 1.0.0 or older:** Forsaken Hunters, Human Hunters and Night Elf Mages are no longer part of the module. Such characters can't log in any more after the update. Delete them or change their race **before** you update.
 
-**Naxxramas** needs [mod-individual-progression](https://github.com/ZhengPeiRu21/mod-individual-progression). Everything else works without it. [mod-autobalance](https://github.com/azerothcore/mod-autobalance) is recommended for the dungeons and raids.
+**After an update of mod-individual-progression** run `tools/reapply.sql` on the world database and restart the server. Its SQL puts some of the campaign's rows back, and this writes them again. Characters and finished quests are not touched. `docs/individual-progression.md` lists the rows of that module which the campaign changes; among them are the battleground quests of its envoys in the cities, which are no longer offered.
 
+**To remove the module** take it out, build again and run `tools/uninstall-world.sql` with the server stopped.
 
 
 ## License and Disclaimer
